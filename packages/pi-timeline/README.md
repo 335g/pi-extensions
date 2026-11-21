@@ -23,7 +23,7 @@ pi install @335g/pi-timeline
 ## What you see
 
 - One line: progress bar, done/total, the running task with elapsed time, how many tasks are blocked.
-- `alt+t` (or `/timeline`): a full screen with the task tree, statuses, durations, notes and total active time.
+- `alt+t` (or `/timeline`): a full screen with the task tree, statuses, durations and total active time. Notes and results open under a task with `enter`.
 - The screen repaints once a second only while it is open; nothing ticks in the background.
 
 ## The `timeline` tool
@@ -40,7 +40,7 @@ The model publishes the plan with one tool. Tasks are matched by id: an existing
 ```
 
 - `status`: `pending` (default), `active`, `done`, `blocked`.
-- `result`: a one-line conclusion when a task is done (shown after the task in `/timeline` as `→ ...`).
+- `result`: a one-line conclusion when a task is done (in `/timeline`, select the task and press `enter` to expand it as `→ ...`).
 - Only the moment a task becomes `active` and the moment it becomes `done` are stored; the duration is the difference.
 - Empty ids, empty titles and duplicate ids are dropped. A parent that does not exist is treated as a root.
 - When new work arrives mid-plan, send only the new tasks; the existing ones stay.
@@ -57,7 +57,9 @@ The plan is stored with `pi.appendEntry("pi-timeline", ...)` in the session JSON
 |---|---|
 | `alt+t` | Open the timeline |
 | `esc` / `q` / `ctrl+c` | Close |
-| `↑` `↓` / `pageUp` `pageDown` | Scroll |
+| `↑` `↓` | Move the selection (the view follows) |
+| `enter` | Expand / collapse the selected task's note and result |
+| `pageUp` `pageDown` | Move the selection a page at a time |
 
 ## Limits
 

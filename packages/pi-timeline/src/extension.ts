@@ -5,10 +5,13 @@
  * - editor 下の footer に 1 行足す（組み込み footer の pwd / token / model 行の直下）
  * - `alt+t` / `/timeline` で全タスクの画面を開く
  * - 状態は `pi.appendEntry` でセッションに保存し、再開時に復元する
+ * - 同じ内容を `<cwd>/timeline.json` にも書き、herdr の Timeline ペインが読む
  *
  * 定時報告（モデルへ割り込み送信）はしない。見たい時にキーで開く。
  */
 
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { FooterComponent, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { type TUI, matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
@@ -16,6 +19,17 @@ import { type Task, bar, elapsed, fmtDuration, glyph, lines, merge, progress, to
 
 const STATE = "pi-timeline";
 const TICK_MS = 1000;
+/** 写しのファイル名。herdr の Timeline mod が `<cwd>/timeline.json` を読む。 */
+const FILE = "timeline.json";
+
+/** セッションの外（herdr のペイン）からも進捗を読めるように平文で書き出す。 */
+function writeMirror(cwd: string, tasks: readonly Task[]): void {
+	try {
+		writeFileSync(join(cwd, FILE), `${JSON.stringify({ version: 1, tasks }, null, 2)}\n`);
+	} catch {
+		// 読み取り専用のフォルダでも pi は止めない。セッション側にだけ残す。
+	}
+}
 
 /** 組み込み footer を要求する AgentSession のうち、extension から読める部分だけを持つ代役。 */
 type FooterSession = ConstructorParameters<typeof FooterComponent>[0];
@@ -274,6 +288,8 @@ export default function (pi: ExtensionAPI) {
 
 	const save = (ctx: ExtensionContext): void => {
 		pi.appendEntry(STATE, { tasks });
+		// 空では書かない: 新しいセッションが前のセッションの写しを消さないようにする。
+		if (tasks.length) writeMirror(ctx.cwd, tasks);
 		syncFooter(ctx);
 	};
 
@@ -286,6 +302,8 @@ export default function (pi: ExtensionAPI) {
 			}
 		}
 		tasks = saved;
+		// 再開・分岐の直後に写しも合わせる（空では書かない: 前のセッションの写しを消さない）。
+		if (tasks.length) writeMirror(ctx.cwd, tasks);
 		// セッションが差し替わると footer の持ち主も変わるので、登録をやり直す。
 		footerCtx = undefined;
 		tui = undefined;
@@ -346,6 +364,7 @@ export default function (pi: ExtensionAPI) {
 		handler: async (_args, ctx) => {
 			tasks = [];
 			save(ctx);
+			writeMirror(ctx.cwd, tasks);
 			if (ctx.hasUI) ctx.ui.notify("timeline を消去しました", "info");
 		},
 	});

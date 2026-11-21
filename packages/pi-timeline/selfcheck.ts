@@ -180,9 +180,15 @@ const text = first.join("\n");
 assert.match(text, /timeline/);
 assert.match(text, /1\/4/);
 assert.ok(first.some((l: string) => l.includes("child") && l.startsWith("  ")), "child task is indented");
-assert.match(text, /wiring widget/, "note is shown");
-assert.match(text, /→ widget renders/, "result is shown with the task");
-view.handleInput("down");
+assert.doesNotMatch(text, /wiring widget/, "note stays hidden until the task is expanded");
+assert.doesNotMatch(text, /→ widget renders/, "result stays hidden until the task is expanded");
+view.handleInput("\r"); // 先頭タスク (plan) を展開 → result が見える
+assert.match(view.render(80).join("\n"), /→ widget renders/, "result appears when the task is expanded");
+view.handleInput("\x1b[B");
+view.handleInput("\x1b[B");
+view.handleInput("\r"); // build を展開 → note が見える
+assert.match(view.render(80).join("\n"), /wiring widget/, "note appears when the task is expanded");
+view.handleInput("\x1b[B");
 width(view.render(80), 80);
 view.handleInput("q");
 view.dispose(); // pi は custom() 完了時に dispose する

@@ -10,7 +10,7 @@
  */
 
 import { FooterComponent, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
-import { type TUI, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { type TUI, matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import { type Task, bar, elapsed, fmtDuration, glyph, lines, merge, progress, totalActive } from "./timeline.ts";
 
@@ -66,7 +66,7 @@ function widgetLine(tasks: readonly Task[], now: number, theme: Theme, width: nu
 	return [truncateToWidth(parts.join("  "), width)];
 }
 
-/** 全画面。ヘッダ 1 行 + 本文 + 操作ヒント 1 行。 */
+/** 全画面。ヘッダ 1 行 + 本文 + 操作ヒント 1 行。選択行は背景で強調し、enter で開いた詳細だけを本文に挟む。 */
 function viewLines(
 	tasks: readonly Task[],
 	now: number,
@@ -74,7 +74,9 @@ function viewLines(
 	width: number,
 	height: number,
 	offset: number,
-): { lines: string[]; offset: number } {
+	selected: number,
+	expanded: ReadonlySet<string>,
+): { lines: string[]; offset: number; selected: number } {
 	const { done, total } = progress(tasks);
 	const percent = total === 0 ? 0 : Math.round((done / total) * 100);
 	const head = [
@@ -87,30 +89,64 @@ function viewLines(
 
 	const body = Math.max(1, height - 4);
 	const rows = lines(tasks, now);
-	const maxOffset = Math.max(0, rows.length - body);
-	const start = Math.min(Math.max(0, offset), maxOffset);
 	const titleWidth = Math.max(12, Math.min(60, width - 24));
 
-	const painted = rows.slice(start, start + body).map((row) => {
+	// 本文は「タスク行 + 展開した詳細行」のフラット列。選択はタスク行だけを数える。
+	const painted: string[] = [];
+	const taskPositions: number[] = [];
+	const push = (text: string, isTask: boolean): void => {
+		if (isTask) taskPositions.push(painted.length);
+		painted.push(text);
+	};
+
+	for (const row of rows) {
 		const indent = "  ".repeat(row.depth);
 		const color = COLOR[row.status] ?? "muted";
 		const left = `${indent}${theme.fg(color, glyph(row.status))} ${row.title}`;
 		const right = row.duration ? theme.fg("dim", row.duration) : "";
-		const styled = right
+		const line = right
 			? `${left}${" ".repeat(Math.max(1, titleWidth - (indent.length + row.title.length + 2)))}${right}`
 			: left;
-		const suffix = [row.note, row.result ? `→ ${row.result}` : ""].filter((s) => s !== "").join("  ");
-		return truncateToWidth(suffix ? `${styled}  ${theme.fg("dim", suffix)}` : styled, width);
+		push(truncateToWidth(line, width), true);
+
+		if (expanded.has(row.id)) {
+			const baseIndent = `${indent}    `;
+			const wrapDetail = (label: string, text: string, c: Parameters<typeof theme.fg>[0]): void => {
+				const contentWidth = Math.max(8, width - baseIndent.length - label.length);
+				wrapTextWithAnsi(text, contentWidth).forEach((l, i) => {
+					const styled =
+						i === 0 ? theme.fg(c, `${baseIndent}${label}${l}`) : `${baseIndent}${" ".repeat(label.length)}${l}`;
+					push(styled, false);
+				});
+			};
+			if (row.note) wrapDetail("! ", row.note, "warning");
+			if (row.result) wrapDetail("→ ", row.result, "dim");
+		}
+	}
+
+	const count = taskPositions.length;
+	selected = count === 0 ? 0 : Math.min(Math.max(0, selected), count - 1);
+	const selPos = taskPositions[selected] ?? 0;
+	const maxOffset = Math.max(0, painted.length - body);
+	offset = Math.min(Math.max(0, offset), maxOffset);
+	if (selPos < offset) offset = selPos;
+	else if (selPos >= offset + body) offset = selPos - body + 1;
+	offset = Math.min(Math.max(0, offset), maxOffset);
+
+	const shown = painted.slice(offset, offset + body).map((line, i) => {
+		const isSelected = offset + i === selPos;
+		return isSelected ? theme.bg("selectedBg", truncateToWidth(line, width, "...", true)) : line;
 	});
 
 	const hint =
-		rows.length > body
-			? `↑↓ scroll (${start + 1}-${Math.min(rows.length, start + body)}/${rows.length}) · esc close`
-			: "esc close";
-	const blank = Array.from({ length: Math.max(0, body - painted.length) }, () => "");
+		painted.length > body
+			? `↑↓ 選択 · enter 詳細 · pgup/pgdn スクロール (${offset + 1}-${Math.min(painted.length, offset + body)}/${painted.length}) · esc 閉じる`
+			: `↑↓ 選択 · enter 詳細 · esc 閉じる`;
+	const blank = Array.from({ length: Math.max(0, body - shown.length) }, () => "");
 	return {
-		lines: [truncateToWidth(head, width), "", ...painted, ...blank, "", theme.fg("dim", hint)],
-		offset: start,
+		lines: [truncateToWidth(head, width), "", ...shown, ...blank, "", theme.fg("dim", hint)],
+		offset,
+		selected,
 	};
 }
 
@@ -121,7 +157,7 @@ export default function (pi: ExtensionAPI) {
 
 	const refresh = (): void => tui?.requestRender();
 
-	/** 画面を開く。オフセットは render 側で持ち、入力で上下させる。 */
+	/** 画面を開く。選択と展開はここで持ち、↑↓ で選択を動かして enter で詳細を開閉する。 */
 	const open = async (ctx: ExtensionContext): Promise<void> => {
 		if (!ctx.hasUI) return;
 		if (!tasks.length) {
@@ -129,6 +165,10 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		let offset = 0;
+		let selected = 0;
+		const expanded = new Set<string>();
+		let lastBody = 1;
+		let lastTaskIds: string[] = [];
 		let cachedWidth = -1;
 		let cachedRows = -1;
 		let cached: string[] | undefined;
@@ -143,22 +183,39 @@ export default function (pi: ExtensionAPI) {
 			render(width: number): string[] {
 				const height = Math.max(6, viewTui.terminal.rows);
 				if (cached && cachedWidth === width && cachedRows === height) return cached;
-				const result = viewLines(tasks, Date.now(), theme, width, height, offset);
+				lastBody = Math.max(1, height - 4);
+				lastTaskIds = lines(tasks, Date.now()).map((l) => l.id);
+				const result = viewLines(tasks, Date.now(), theme, width, height, offset, selected, expanded);
 				offset = result.offset;
+				selected = result.selected;
 				cachedWidth = width;
 				cachedRows = height;
 				cached = result.lines;
 				return cached;
 			},
 			handleInput(data: string): void {
-				const step = matchesKey(data, "pageUp") || matchesKey(data, "pageDown") ? 10 : 1;
 				if (matchesKey(data, "escape") || matchesKey(data, "q") || matchesKey(data, "ctrl+c")) {
 					done("");
 					return;
 				}
-				if (matchesKey(data, "up") || matchesKey(data, "pageUp")) offset = Math.max(0, offset - step);
-				else if (matchesKey(data, "down") || matchesKey(data, "pageDown")) offset += step;
-				else return;
+				if (matchesKey(data, "enter")) {
+					const id = lastTaskIds[selected];
+					if (id) {
+						if (expanded.has(id)) expanded.delete(id);
+						else expanded.add(id);
+						invalidate();
+						refresh();
+					}
+					return;
+				}
+				const page = matchesKey(data, "pageUp") || matchesKey(data, "pageDown");
+				if (matchesKey(data, "up") || matchesKey(data, "pageUp")) {
+					selected = Math.max(0, selected - (page ? lastBody : 1));
+				} else if (matchesKey(data, "down") || matchesKey(data, "pageDown")) {
+					selected = Math.min(Math.max(0, lastTaskIds.length - 1), selected + (page ? lastBody : 1));
+				} else {
+					return;
+				}
 				invalidate();
 				refresh();
 			},

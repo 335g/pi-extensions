@@ -78,16 +78,20 @@ const COLOR: Record<string, "success" | "accent" | "muted" | "warning"> = {
 	blocked: "warning",
 };
 
-/** footer に足す 1 行。狭い端末では切り詰めて、行数が増えないようにする。 */
-function widgetLine(tasks: readonly Task[], now: number, theme: Theme, width: number): string[] {
+/**
+ * footer に足す 1 行。狭い端末では切り詰めて、行数が増えないようにする。
+ * `plain` は比率とバーを落とす（herdr の Timeline mod を並べているとき、内容が重複するため）。
+ */
+type FooterMode = "bar" | "plain";
+
+function widgetLine(tasks: readonly Task[], now: number, theme: Theme, width: number, mode: FooterMode): string[] {
 	const { done, total } = progress(tasks);
 	const running = tasks.find((t) => t.status === "active");
 	const blocked = tasks.filter((t) => t.status === "blocked").length;
-	const parts = [
-		theme.fg("accent", "timeline"),
-		theme.fg("muted", `${done}/${total}`),
-		theme.fg(done === total ? "success" : "border", bar(done, total)),
-	];
+	const parts = [theme.fg("accent", "timeline")];
+	if (mode === "bar") {
+		parts.push(theme.fg("muted", `${done}/${total}`), theme.fg(done === total ? "success" : "border", bar(done, total)));
+	}
 	if (running) parts.push(theme.fg("accent", `▶ ${running.title} ${fmtDuration(elapsed(running, now) ?? 0)}`));
 	if (blocked) parts.push(theme.fg("warning", `!${blocked}`));
 	if (!running && !blocked) parts.push(theme.fg("muted", done === total ? "all done" : "idle"));
@@ -180,6 +184,16 @@ function viewLines(
 
 export default function (pi: ExtensionAPI) {
 	let tasks: Task[] = [];
+	// herdr の Timeline mod と並べるときは比率とバーを落とす（settings.json の piTimeline.footer）。
+	let mode: FooterMode = "bar";
+	const readMode = (): FooterMode => {
+		try {
+			const settings = pi.getSettings() as Record<string, unknown>;
+			return (settings.piTimeline as { footer?: unknown } | undefined)?.footer === "plain" ? "plain" : "bar";
+		} catch {
+			return "bar";
+		}
+	};
 	let tui: TUI | undefined;
 	let footerCtx: ExtensionContext | undefined;
 
@@ -290,7 +304,7 @@ export default function (pi: ExtensionAPI) {
 			} as unknown as FooterSession;
 			const base = new FooterComponent(session, footerData);
 			return {
-				render: (width: number) => [...base.render(width), ...widgetLine(tasks, Date.now(), theme, width)],
+				render: (width: number) => [...base.render(width), ...widgetLine(tasks, Date.now(), theme, width, mode)],
 				invalidate: () => base.invalidate(),
 				dispose: () => {
 					base.dispose();
@@ -316,6 +330,7 @@ export default function (pi: ExtensionAPI) {
 			}
 		}
 		tasks = saved;
+		mode = readMode();
 		// 再開・分岐の直後に写しも合わせる（空では書かない: 前のセッションの写しを消さない）。
 		if (tasks.length) writeMirror(ctx.cwd, tasks);
 		// セッションが差し替わると footer の持ち主も変わるので、登録をやり直す。

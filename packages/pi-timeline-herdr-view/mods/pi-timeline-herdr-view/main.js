@@ -18,6 +18,10 @@ function folder() {
   return spaces().find((s) => s.active)?.folder || home();
 }
 
+// Where the writer keeps every project's copy. A mod cannot see PI_CODING_AGENT_DIR,
+// so a moved agent folder needs the block's props.file.
+const ROOT = () => `${home()}/.pi/agent/timeline`;
+
 const GLYPH = { done: "✔", active: "▶", pending: "○", blocked: "!" };
 const WORD = { done: "done", active: "in progress", pending: "pending", blocked: "blocked" };
 const SEGMENTS = ["done", "active", "blocked", "pending"];
@@ -63,7 +67,7 @@ export default class Timeline extends View {
   // Must match mirrorPath() in pi-timeline's src/timeline.ts.
   file() {
     const folderPath = props()?.cwd || folder();
-    return props()?.file || `${home()}/.pi/agent/timeline${folderPath.replace(/\/+$/, "")}.json`;
+    return props()?.file || `${ROOT()}${folderPath.replace(/\/+$/, "")}.json`;
   }
 
   load(cx) {
@@ -71,6 +75,8 @@ export default class Timeline extends View {
     cx.spawn(async (c) => {
       try {
         const raw = await readTextFile(file);
+        // The focused folder can move while this read is in flight; the newer load wins.
+        if (file !== this.file()) return;
         if (raw === null) {
           this.state = { title: null, rows: [], seg: null, error: `No timeline yet: ${file}`, file };
         } else {
@@ -86,17 +92,30 @@ export default class Timeline extends View {
     });
   }
 
+  // Every project's file sits under one root, so one watch sees every writer's saves.
+  // A focus change moves `file()` without touching the disk, so a second loop looks
+  // again once a second and reloads when the resolved path is no longer the one shown.
   watch(cx) {
-    const dir = this.file().replace(/\/[^/]*$/, "");
     cx.spawn(async (c) => {
-      try {
-        for (;;) {
-          await watchFolder(dir);
+      for (;;) {
+        try {
+          await watchFolder(ROOT());
+        } catch {
+          // Nothing written yet: the root does not exist.
+          await c.sleep(5000);
+          continue;
+        }
+        this.load(c);
+        c.notify();
+      }
+    });
+    cx.spawn(async (c) => {
+      for (;;) {
+        await c.sleep(1000);
+        if (this.file() !== this.state.file) {
           this.load(c);
           c.notify();
         }
-      } catch {
-        // A missing folder stays quiet: load() already says the file is absent.
       }
     });
   }

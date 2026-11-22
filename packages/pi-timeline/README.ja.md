@@ -53,6 +53,18 @@ pi install @335g/pi-timeline
 
 `/timeline-reset` で計画と footer の行を手動で消去する（空の状態を保存するので復元されない）。
 
+同じ内容を `~/.pi/agent/timeline/<folder>.json` にも写す（作業フォルダを鏡写しにする。`PI_CODING_AGENT_DIR` を尊重）。herdr のペインがリポジトリを見ずに読めるようにするため。
+
+## 設定
+
+`~/.pi/agent/settings.json`（またはプロジェクトの `.pi/settings.json`）:
+
+```json
+{ "piTimeline": { "footer": "plain" } }
+```
+
+`bar`（既定）は footer の行に `done/total` とバーを出す。`plain` はラベルと実行中のタスク・経過時間だけを残し、比率とバーを落とす。[pi-timeline-herdr-view](../pi-timeline-herdr-view) が同じものを出しているとき用。読むのは `session_start` なので、変更は `/reload` で反映される。
+
 ## キー
 
 | キー | 動作 |

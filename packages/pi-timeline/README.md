@@ -49,7 +49,19 @@ The model publishes the plan with one tool. Tasks are matched by id: an existing
 
 The plan is stored with `pi.appendEntry("pi-timeline", ...)` in the session JSONL, and restored from the latest entry on the current branch after a resume, a fork or `/reload`.
 
+The same plan is mirrored to `~/.pi/agent/timeline/<folder>.json` (the working folder mirrored under the agent directory, `PI_CODING_AGENT_DIR` honored) so a Herdr pane can read it without touching your repo.
+
 `/timeline-reset` clears the plan and the footer line by hand (it persists the empty state, so it is not restored).
+
+## Settings
+
+In `~/.pi/agent/settings.json` (or a project's `.pi/settings.json`):
+
+```json
+{ "piTimeline": { "footer": "plain" } }
+```
+
+`bar` (the default) puts `done/total` and the bar in the footer row. `plain` keeps the label, the running task and its time, and drops the ratio and the bar — for when [pi-timeline-herdr-view](../pi-timeline-herdr-view) already shows them. Read at `session_start`, so `/reload` picks up a change.
 
 ## Keys
 

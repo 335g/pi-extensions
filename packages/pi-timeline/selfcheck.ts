@@ -21,6 +21,7 @@ const tools = new Map<string, any>();
 const commands = new Map<string, Any>();
 const shortcuts = new Map<string, Any>();
 const entries: unknown[] = [];
+let settings: Record<string, unknown> = {};
 
 const pi = {
 	on: (event: string, handler: Any) => {
@@ -30,6 +31,7 @@ const pi = {
 	registerCommand: (name: string, options: { handler: Any }) => void commands.set(name, options.handler),
 	registerShortcut: (key: string, options: { handler: Any }) => void shortcuts.set(key, options.handler),
 	appendEntry: (customType: string, data: unknown) => void entries.push({ customType, data }),
+	getSettings: () => settings,
 } as never;
 
 const theme = {
@@ -145,6 +147,18 @@ assert.match(line, /timeline/);
 assert.match(line, /1\/2/);
 assert.match(line, /build/);
 footer.dispose();
+
+// settings.json の piTimeline.footer = "plain" で比率とバーを落とす（herdr の view と重複するため）
+settings = { piTimeline: { footer: "plain" } };
+await fire("session_start");
+const plain = makeFooter();
+const plainLine = plain.render(120).at(-1) ?? "";
+assert.doesNotMatch(plainLine, /1\/2/, "plain drops the ratio");
+assert.doesNotMatch(plainLine, /[█░]/, "plain drops the bar");
+assert.match(plainLine, /build/, "plain keeps the running task");
+plain.dispose();
+settings = {};
+await fire("session_start");
 
 // 保存済みエントリから復元する（再起動と同じ経路）
 footerFactory = undefined;

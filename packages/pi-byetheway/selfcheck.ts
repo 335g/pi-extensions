@@ -57,6 +57,14 @@ if (!panelLines[0]!.startsWith("╭") || !panelLines.at(-1)!.endsWith("╯")) {
 	throw new Error("panel box is not closed with rounded corners");
 }
 
+// A question still in flight has no turn yet, so it is drawn from `asking`.
+const view = panel as unknown as { asking: string; historyLines(width: number): string[] };
+view.asking = "まだ答えのない質問";
+if (!view.historyLines(columns - 6).join("\n").includes("まだ答えのない質問")) {
+	throw new Error("the question in flight is not rendered");
+}
+view.asking = "";
+
 // `ModelRuntime.stream` reaches for `this.prepareRequest`; extracting the method
 // would drop the receiver and fail with "cannot read properties of undefined".
 const registry = {

@@ -175,7 +175,7 @@ interface Strings {
 	noModel: string;
 	requiresTui: string;
 	peeked: string;
-	sent: string;
+	placed: string;
 	defaultInstruction: string;
 	systemSuffix: string;
 	formatPrompt(transcript: string, instruction: string): string;
@@ -187,7 +187,7 @@ const JA: Strings = {
 	above: (lines) => `↑ ${lines} 行`,
 	chatKeys: "Enter 送信 · Shift+Enter 改行 · Esc 退避 · ctrl+n 本体へ送る · ctrl+d 終了",
 	promoteKeys: "Enter 整形 · Esc 戻る",
-	previewKeys: "Enter 送信 · Esc 戻る · ctrl+r 整形し直す · 本文は編集できます",
+	previewKeys: "Enter 本体のエディタへ · Esc 戻る · ctrl+r 整形し直す · 本文は編集できます",
 	closeConfirm: "この検討を破棄して閉じますか？",
 	closeKeys: "Enter/y 破棄 · Esc/n 続ける",
 	thinking: "考えています…",
@@ -199,7 +199,7 @@ const JA: Strings = {
 	noModel: "モデルが選択されていません",
 	requiresTui: "btw は対話モードでのみ使えます",
 	peeked: "btw を退避しました。/btw で再開します",
-	sent: "本体セッションへ送信しました",
+	placed: "本体のエディタに置きました。Enter で送信します",
 	defaultInstruction: "結論と根拠、未解決点",
 	systemSuffix: `# btw モード
 あなたは本体セッションの記録を読める補助の対話相手であり、実行主体ではない。
@@ -231,7 +231,7 @@ const EN: Strings = {
 	above: (lines) => `↑ ${lines} lines`,
 	chatKeys: "Enter send · Shift+Enter newline · Esc stash · ctrl+n send to session · ctrl+d close",
 	promoteKeys: "Enter format · Esc back",
-	previewKeys: "Enter send · Esc back · ctrl+r reformat · the body is editable",
+	previewKeys: "Enter into the main editor · Esc back · ctrl+r reformat · the body is editable",
 	closeConfirm: "Discard this side conversation?",
 	closeKeys: "Enter/y discard · Esc/n keep",
 	thinking: "Thinking...",
@@ -243,7 +243,7 @@ const EN: Strings = {
 	noModel: "No model selected",
 	requiresTui: "btw is only available in interactive mode",
 	peeked: "btw stashed. /btw resumes it",
-	sent: "Sent to the session",
+	placed: "Placed in the main editor; Enter sends it",
 	defaultInstruction: "the conclusion, the evidence, and what is still open",
 	systemSuffix: `# btw mode
 You are a side conversation partner that can read the main session's record. You are not the one acting.
@@ -302,6 +302,8 @@ class BtwComponent implements Component, Focusable {
 	private turns: Turn[] = [];
 	private draft = "";
 	private answer = "";
+	/** The question in flight: it has no turn yet, so it is drawn from here. */
+	private asking = "";
 	private promoted = "";
 	private instruction = "";
 	private lastInstruction = "";
@@ -402,8 +404,12 @@ class BtwComponent implements Component, Focusable {
 
 	private async run(question: string): Promise<void> {
 		this.answer = "";
+		this.asking = question;
 		this.phase = "asking";
 		this.scroll = 0;
+		// The editor is already cleared; without this the question would be invisible
+		// until the first token arrives.
+		this.requestRender();
 
 		const abort = new AbortController();
 		this.abort = abort;
@@ -415,6 +421,7 @@ class BtwComponent implements Component, Focusable {
 
 		this.abort = undefined;
 		this.phase = "idle";
+		this.asking = "";
 		this.invalidate();
 		if (result.status === "ok" && hasAnswer(result.text)) {
 			this.turns.push({ question, answer: result.text });
@@ -631,6 +638,10 @@ class BtwComponent implements Component, Focusable {
 
 	private historyLines(width: number): string[] {
 		const lines = [...this.completedLines(width)];
+		if (this.asking) {
+			if (lines.length > 0) lines.push("");
+			lines.push(...this.questionLines(width, this.asking));
+		}
 		if (this.answer) {
 			lines.push(...this.markdownLines(this.answer, width));
 		} else if (this.phase === "asking") {
@@ -741,7 +752,7 @@ function transcriptLabel(t: Strings): string {
 /** Kept across `ctx.ui.custom` calls so Esc can stash the space and resume it. */
 let pending: BtwComponent | undefined;
 
-async function openBtw(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
+async function openBtw(ctx: ExtensionContext): Promise<void> {
 	const t = strings();
 	if (ctx.mode !== "tui") {
 		ctx.ui.notify(t.requiresTui, "error");
@@ -779,8 +790,10 @@ async function openBtw(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 
 	if (result.action === "send") {
 		pending = undefined;
-		pi.sendUserMessage(result.text, ctx.isIdle() ? undefined : { deliverAs: "followUp" });
-		ctx.ui.notify(t.sent, "info");
+		// `sendUserMessage` always starts a turn, so the agent would answer its own
+		// summary. Putting the text in the editor keeps the last step the user's.
+		ctx.ui.setEditorText(result.text);
+		ctx.ui.notify(t.placed, "info");
 		return;
 	}
 	if (result.action === "peek") {
@@ -799,6 +812,6 @@ export default function (pi: ExtensionAPI) {
 
 	pi.registerCommand("btw", {
 		description: "Side conversation space that reads the session without writing to it",
-		handler: (_args, ctx) => openBtw(pi, ctx),
+		handler: (_args, ctx) => openBtw(ctx),
 	});
 }

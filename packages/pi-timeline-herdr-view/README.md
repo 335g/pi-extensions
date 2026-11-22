@@ -56,11 +56,12 @@ Then show it one of three ways:
 - `status` is `done`, `active`, `pending` (the default) or `blocked`.
 - A node's share comes from its `weight` among its siblings (default 1) and is handed down to its children; a node with children is measured by them, a leaf by its own status.
 - The focused pane's folder is used when a file is not pinned with the block's `props.cwd` or `props.file`.
+- Switching project (another pane, tab or space in focus) switches the tree to that project's file; the tree never keeps showing the previous one.
 
 Anything that writes this file works; pi-timeline is one writer, not a requirement.
 
 ## Notes
 
-- The mod only reads files: no `exec`, no network. It watches the folder with `watchFolder` and has no timer.
+- The mod only reads files: no `exec`, no network. It watches the central folder with `watchFolder` for the writer's saves, and checks the focused folder once a second so a project switch is followed.
 - The writer keeps its copy outside any repo (`~/.pi/agent/timeline/`), so a repo stays clean and needs no `.gitignore` entry. Point `props.file` at another file when a writer puts it elsewhere.
 - No API is stable across Herdr releases; this was checked against herdr-app 0.1.16. If a release breaks it, rebuild from [RECIPE.md](./RECIPE.md).

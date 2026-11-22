@@ -47,9 +47,10 @@ cp -r packages/pi-timeline-herdr-view/mods/pi-timeline-herdr-view ~/.config/herd
 - `status` は `done` / `active` / `pending`（既定） / `blocked`
 - 進捗は兄弟内の `weight`（既定 1）で配分し、子があれば子で測る。葉は自身の status で数える
 - ファイルを固定したいときはブロックの `props.cwd` か `props.file`。既定はフォーカス中ペインのフォルダ
+- フォーカスのあるプロジェクト（ペイン・タブ・スペース）を変えると、そのプロジェクトのファイルに切り替わる。前のプロジェクトの一覧は残らない
 
 ## 注意
 
-- 読むだけの mod。`exec` もネットワークも使わない。`watchFolder` で監視し、タイマーは持たない
+- 読むだけの mod。`exec` もネットワークも使わない。書き込みは `watchFolder` で中央フォルダを見て拾い、フォーカスの移動は 1 秒ごとの見直しで追う
 - 書き手はリポジトリの外（`~/.pi/agent/timeline/`）に置くので、リポジトリは汚れず `.gitignore` の追記もいらない。別の場所に置く書き手を使うときはブロックの `props.file` で固定する
 - Herdr の mod API はリリース間で安定しない。herdr-app 0.1.16 で確認した。壊れたら [RECIPE.md](./RECIPE.md) から作り直す

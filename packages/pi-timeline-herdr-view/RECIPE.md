@@ -48,9 +48,15 @@ The agent's task plan from [pi-timeline](../pi-timeline), drawn inside a Herdr w
 
 Add it to the `work-body` row of a cloned layout and bind `layout.toggle:timeline-panel`.
 
+## Check it
+
+`node selfcheck.mjs` in the package root loads `main.js` with stub Herdr modules and drives it with a fake `cx`: which file a folder resolves to, a project switch moving to the other project's file, and a project with no timeline staying empty. Run it after touching `file()`, `load()` or `watch()`.
+
 ## Watch out
 
 - `props()` has no folder for a mod pane or an overlay, and `focused()` can point at the mod itself. Resolving from `focused()?.cwd` alone made the mod look for a file at the filesystem root.
+- Nothing tells a mod that the focused pane changed: `focused()` is a plain getter and Herdr sends no event for it. The mod resolves the file once a second and reloads when the answer differs, which is how it follows a project switch.
+- Every project's file sits under one root (`~/.pi/agent/timeline/`), so one `watchFolder` on that root sees every writer's save. Re-arming a watch per file would have missed the other projects.
 - Mod folders are copied by name. Two mods named `timeline` collide; this one is named after its package for that reason.
 - Herdr reloads a copy when a file inside its own mod folder changes. A symlinked mod folder runs but never reloads; a layout switch restarts it.
 - `overlay.close` and a layout switch both close the window copy; the pane and column copies are separate and stay.

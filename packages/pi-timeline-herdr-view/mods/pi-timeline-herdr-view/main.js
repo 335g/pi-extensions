@@ -1,9 +1,9 @@
 // A task tree with weighted progress — DSH's Timeline plugin, in a Herdr pane:
 // what the agent is working on, what finished, what is blocked, in order.
-// Props: { file?, cwd? } — the tree to show; defaults to <focused folder>/timeline.json.
+// Props: { file?, cwd? } — the tree to show; defaults to the writer's copy for the focused folder.
 // File: { version?, title?, tasks: [{ id, title, parent?, weight?, status, note?, result? }] }
 // status: "done" | "active" | "pending" | "blocked"; weight defaults to 1.
-// pi-timeline writes this file on every `timeline` tool call.
+// pi-timeline writes <home>/.pi/agent/timeline/<folder>.json on every `timeline` tool call.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readTextFile, watchFolder, props, focused, panes, spaces, home, theme, closeOverlay } from "herdr";
@@ -59,8 +59,11 @@ export default class Timeline extends View {
     this.watch(cx);
   }
 
+  // The writer keeps its copy outside the repo: one file per working folder, mirroring the path.
+  // Must match mirrorPath() in pi-timeline's src/timeline.ts.
   file() {
-    return props()?.file || `${props()?.cwd || folder()}/timeline.json`;
+    const folderPath = props()?.cwd || folder();
+    return props()?.file || `${home()}/.pi/agent/timeline${folderPath.replace(/\/+$/, "")}.json`;
   }
 
   load(cx) {

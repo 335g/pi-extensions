@@ -1,6 +1,6 @@
 # pi-timeline-herdr-view
 
-A [Herdr](https://herdr.dev) mod that shows [pi-timeline](../pi-timeline)'s task tree: a segmented progress bar, the tree with weighted shares, and a clicked task's note and result. It reads `<cwd>/timeline.json`, which pi-timeline writes on every `timeline` tool call.
+A [Herdr](https://herdr.dev) mod that shows [pi-timeline](../pi-timeline)'s task tree: a segmented progress bar, the tree with weighted shares, and a clicked task's note and result. It reads `~/.pi/agent/timeline/<folder>.json`, which pi-timeline writes on every `timeline` tool call, so nothing lands in the repo you work in.
 
 [日本語](./README.ja.md)
 
@@ -42,7 +42,7 @@ Then show it one of three ways:
 
 ## The file it reads
 
-`<cwd>/timeline.json`, written by the writer, never by this mod:
+`~/.pi/agent/timeline/<folder>.json`, written by the writer, never by this mod. The working folder is mirrored under that directory, so `/Users/me/src/app` reads `~/.pi/agent/timeline/Users/me/src/app.json`:
 
 ```json
 { "version": 1, "title": "optional heading", "tasks": [
@@ -62,5 +62,5 @@ Anything that writes this file works; pi-timeline is one writer, not a requireme
 ## Notes
 
 - The mod only reads files: no `exec`, no network. It watches the folder with `watchFolder` and has no timer.
-- The writer puts `timeline.json` in the folder you work in; add it to that repo's `.gitignore`.
+- The writer keeps its copy outside any repo (`~/.pi/agent/timeline/`), so a repo stays clean and needs no `.gitignore` entry. Point `props.file` at another file when a writer puts it elsewhere.
 - No API is stable across Herdr releases; this was checked against herdr-app 0.1.16. If a release breaks it, rebuild from [RECIPE.md](./RECIPE.md).

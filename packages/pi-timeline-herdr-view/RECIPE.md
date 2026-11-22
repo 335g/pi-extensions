@@ -23,7 +23,7 @@ The agent's task plan from [pi-timeline](../pi-timeline), drawn inside a Herdr w
 - Clicking a row opens that task's detail; clicking it again closes the detail.
 - The folder is reported by `watchFolder`, so a writer's save redraws without a timer.
 - Long titles wrap; nothing truncates except the header.
-- Nothing is editable: the mod never writes `timeline.json`.
+- Nothing is editable: the mod never writes the timeline file.
 
 ## Built from
 
@@ -50,7 +50,7 @@ Add it to the `work-body` row of a cloned layout and bind `layout.toggle:timelin
 
 ## Watch out
 
-- `props()` has no folder for a mod pane or an overlay, and `focused()` can point at the mod itself. Resolving from `focused()?.cwd` alone made the mod look for `/timeline.json` at the filesystem root.
+- `props()` has no folder for a mod pane or an overlay, and `focused()` can point at the mod itself. Resolving from `focused()?.cwd` alone made the mod look for a file at the filesystem root.
 - Mod folders are copied by name. Two mods named `timeline` collide; this one is named after its package for that reason.
 - Herdr reloads a copy when a file inside its own mod folder changes. A symlinked mod folder runs but never reloads; a layout switch restarts it.
 - `overlay.close` and a layout switch both close the window copy; the pane and column copies are separate and stay.

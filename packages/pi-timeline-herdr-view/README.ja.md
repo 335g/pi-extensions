@@ -1,6 +1,6 @@
 # pi-timeline-herdr-view
 
-[pi-timeline](../pi-timeline) のタスクツリーを Herdr に出す mod。区間付きの進捗バー、重みで配分したツリー、クリックしたタスクの note と result を表示する。読むのは `<cwd>/timeline.json` で、これは pi-timeline が `timeline` ツール呼び出しのたびに書き出す。
+[pi-timeline](../pi-timeline) のタスクツリーを Herdr に出す mod。区間付きの進捗バー、重みで配分したツリー、クリックしたタスクの note と result を表示する。読むのは `~/.pi/agent/timeline/<folder>.json` で、これは pi-timeline が `timeline` ツール呼び出しのたびに書き出す。作業リポジトリの中は汚れない。
 
 [English](./README.md)
 
@@ -33,7 +33,7 @@ cp -r packages/pi-timeline-herdr-view/mods/pi-timeline-herdr-view ~/.config/herd
 
 ## 読むファイル
 
-`<cwd>/timeline.json`。書くのは書き手側で、この mod は書かない。
+`~/.pi/agent/timeline/<folder>.json`。書くのは書き手側で、この mod は書かない。作業フォルダをそのまま鏡写しにするので、`/Users/me/src/app` なら `~/.pi/agent/timeline/Users/me/src/app.json` を読む。
 
 ```json
 { "version": 1, "title": "任意の見出し", "tasks": [
@@ -51,5 +51,5 @@ cp -r packages/pi-timeline-herdr-view/mods/pi-timeline-herdr-view ~/.config/herd
 ## 注意
 
 - 読むだけの mod。`exec` もネットワークも使わない。`watchFolder` で監視し、タイマーは持たない
-- 書き手は作業フォルダに `timeline.json` を置く。使うリポジトリの `.gitignore` に入れておく。
+- 書き手はリポジトリの外（`~/.pi/agent/timeline/`）に置くので、リポジトリは汚れず `.gitignore` の追記もいらない。別の場所に置く書き手を使うときはブロックの `props.file` で固定する
 - Herdr の mod API はリリース間で安定しない。herdr-app 0.1.16 で確認した。壊れたら [RECIPE.md](./RECIPE.md) から作り直す

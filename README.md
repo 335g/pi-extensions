@@ -40,6 +40,6 @@ this repo needs `npm run build` inside that package before the root can load it.
 | [pi-byetheway](./packages/pi-byetheway/) | `@335g/pi-byetheway` | Side conversation space (`/btw`) that reads the session context without writing to it, plus an explicit hand-off back to the session (`ctrl+p`). |
 | [pi-summary](./packages/pi-summary/) | `@335g/pi-summary` | `/summary` shows only the user/AI turns of the current session, and summarises a comment or the work that followed it in place. |
 | [pi-timeline](./packages/pi-timeline/) | `@335g/pi-timeline` | DSH-style task timeline: a one-line widget above the prompt (progress bar, running task, elapsed time) fed by a single `timeline` tool, plus an `alt+t` full view. |
-| [pi-timeline-herdr-view](./packages/pi-timeline-herdr-view/) | — ([Herdr mod](https://github.com/335g/pi-timeline-herdr-view)) | pi-timeline's task tree, weighted progress bar and task detail as a Herdr pane, sidebar column or window. Needs a writer for `<cwd>/timeline.json`; pi-timeline is one. |
+| [pi-timeline-herdr-view](./packages/pi-timeline-herdr-view/) | — ([Herdr mod](https://github.com/335g/pi-timeline-herdr-view)) | pi-timeline's task tree, weighted progress bar and task detail as a Herdr pane, sidebar column or window. Needs a writer for `~/.pi/agent/timeline/<folder>.json`; pi-timeline is one. |
 
 Installation and usage are documented in each package's README.

@@ -36,7 +36,7 @@ These keys only apply while the btw panel has focus. The hand-off key is `ctrl+n
 `ctrl+p` because **`ctrl+p` cycles the model** in pi's main editor; pressing it there expecting a hand-off would
 silently switch the model. `ctrl+n` is unbound in the main editor, so a stray press does nothing.
 
-While a question is in flight the answer streams in. You can keep typing; `Enter` is ignored until it finishes.
+While a question is in flight the answer streams in, and the question you sent is already on screen. You can keep typing; `Enter` is ignored until it finishes.
 A failed question is put back into the input so you do not retype it, and the reason
 (provider error, empty answer, interrupted) is shown in the body above the input, not only in the footer.
 
@@ -48,7 +48,9 @@ The point of the space is that nothing leaks into the main session by accident, 
 2. `1`-`4` insert a preset (`Conclusion and evidence`, `Decision and reason`, `Open questions`, `Rejected options`).
    You can edit the text or type any other focus instead. Empty means the default focus.
 3. `Enter` rewrites the whole exchange into one message and shows it.
-4. The preview is editable. `Enter` sends it as a user turn; `Esc` goes back; `ctrl+r` reformats.
+4. The preview is editable. `Enter` puts it into the main editor, where you send it with `Enter`; `Esc` goes back;
+   `ctrl+r` reformats. The last step stays yours because `sendUserMessage` always starts a turn: sending straight
+   from the preview would have the agent answer its own summary.
 
 `5` skips the rewrite and previews the raw transcript, which is the escape hatch for when the rewrite misses.
 The rewrite prompt says: write in the first person, keep attribution for the other side's proposals
@@ -58,7 +60,7 @@ reads someone else's suggestion as your own decision.
 ## What is and is not sent
 
 - Nothing is written to the session file. There are no `appendEntry` calls and no messages.
-- The main agent's context is untouched until you press `Enter` in the preview.
+- The main agent's context is untouched until you send the message from the main editor.
 - The btw request carries the messages the main agent would have sent (the session branch with compaction applied),
   plus the exchange so far. It carries **no tool definitions**, so the record is flattened to text:
   a tool result becomes `[read の出力] ...`, and a tool call inside a turn that also has prose becomes `[read]`.

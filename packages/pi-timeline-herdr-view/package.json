@@ -2,7 +2,7 @@
   "name": "@335g/pi-timeline-herdr-view",
   "version": "0.1.0",
   "private": true,
-  "description": "Herdr mod: pi-timeline's task tree as a Herdr pane, sidebar column or window (reads <cwd>/timeline.json)",
+  "description": "Herdr mod: pi-timeline's task tree as a Herdr pane, sidebar column or window (reads ~/.pi/agent/timeline/<folder>.json)",
   "keywords": ["herdr", "herdr-mod", "pi", "pi-timeline", "timeline", "tui"],
   "author": "Yoshiki Kudo",
   "license": "MIT",

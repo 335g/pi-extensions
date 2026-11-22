@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bar, elapsed, fmtDuration, glyph, lines, merge, progress, totalActive } from "../src/timeline.ts";
+import { bar, elapsed, fmtDuration, glyph, lines, merge, mirrorPath, progress, totalActive } from "../src/timeline.ts";
 
 test("merge keeps ids, drops duplicates and empty entries", () => {
 	const tasks = merge(
@@ -143,4 +143,10 @@ test("totalActive adds only tasks that started", () => {
 test("glyph is distinct per status", () => {
 	const seen = new Set(["pending", "active", "done", "blocked"].map((s) => glyph(s as never)));
 	assert.equal(seen.size, 4);
+});
+
+test("mirrorPath mirrors the working folder under the agent dir", () => {
+	assert.equal(mirrorPath("/h/.pi/agent", "/h/repo"), "/h/.pi/agent/timeline/h/repo.json");
+	assert.equal(mirrorPath("/h/.pi/agent", "/h/repo/"), "/h/.pi/agent/timeline/h/repo.json", "a trailing slash names the same file");
+	assert.notEqual(mirrorPath("/a", "/x/y"), mirrorPath("/a", "/x_y"), "paths that only differ by separator stay apart");
 });

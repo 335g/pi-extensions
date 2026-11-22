@@ -1,5 +1,7 @@
 /** DSH の公式 timeline 相当の最小モデル。ツール入力は毎回全置換で受け取り、時刻だけ引き継ぐ。 */
 
+import { join } from "node:path";
+
 export type Status = "pending" | "active" | "done" | "blocked";
 
 export const STATUSES: readonly Status[] = ["pending", "active", "done", "blocked"];
@@ -33,6 +35,14 @@ export interface Line {
 const GLYPHS: Record<Status, string> = { done: "✓", active: "▶", pending: "·", blocked: "!" };
 
 export const glyph = (status: Status): string => GLYPHS[status];
+
+/**
+ * 写しの置き場。作業フォルダをそのまま鏡写しにするので、別リポジトリの timeline が混ざらない。
+ * herdr の Timeline mod が同じ綴りで同じパスを組み立てる（packages/pi-timeline-herdr-view）。
+ * shortcut: 区切りは posix 前提。Windows を相手にするときは cwd のドライブ文字を落とす処理を足す。
+ */
+export const mirrorPath = (agentDir: string, cwd: string): string =>
+	`${join(agentDir, "timeline", cwd.replace(/^\/+/, "").replace(/\/+$/, ""))}.json`;
 
 /**
  * 入力を差分として扱う。同じ id は位置を保って更新し、新しい id は末尾に追加し、

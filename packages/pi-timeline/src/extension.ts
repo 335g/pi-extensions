@@ -5,27 +5,41 @@
  * - editor 下の footer に 1 行足す（組み込み footer の pwd / token / model 行の直下）
  * - `alt+t` / `/timeline` で全タスクの画面を開く
  * - 状態は `pi.appendEntry` でセッションに保存し、再開時に復元する
- * - 同じ内容を `<cwd>/timeline.json` にも書き、herdr の Timeline ペインが読む
+ * - 同じ内容を `<agent dir>/timeline/<cwd>.json` にも書き、herdr の Timeline ペインが読む
  *
  * 定時報告（モデルへ割り込み送信）はしない。見たい時にキーで開く。
  */
 
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { FooterComponent, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { type TUI, matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
-import { type Task, bar, elapsed, fmtDuration, glyph, lines, merge, progress, totalActive } from "./timeline.ts";
+import {
+	type Task,
+	bar,
+	elapsed,
+	fmtDuration,
+	glyph,
+	lines,
+	merge,
+	mirrorPath,
+	progress,
+	totalActive,
+} from "./timeline.ts";
 
 const STATE = "pi-timeline";
 const TICK_MS = 1000;
-/** 写しのファイル名。herdr の Timeline mod が `<cwd>/timeline.json` を読む。 */
-const FILE = "timeline.json";
+/** 写しを置く親。herdr の Timeline mod は既定で `<home>/.pi/agent/timeline` を読む。 */
+const AGENT_DIR = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent");
 
-/** セッションの外（herdr のペイン）からも進捗を読めるように平文で書き出す。 */
+/** セッションの外（herdr のペイン）からも進捗を読めるように、作業フォルダの外へ平文で書き出す。 */
 function writeMirror(cwd: string, tasks: readonly Task[]): void {
 	try {
-		writeFileSync(join(cwd, FILE), `${JSON.stringify({ version: 1, tasks }, null, 2)}\n`);
+		const file = mirrorPath(AGENT_DIR, cwd);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, `${JSON.stringify({ version: 1, tasks }, null, 2)}\n`);
 	} catch {
 		// 読み取り専用のフォルダでも pi は止めない。セッション側にだけ残す。
 	}

@@ -182,7 +182,7 @@ export default class Timeline extends View {
       .when(Boolean(task.result), (el) => el.child(div().text_color(t.muted).child(`→ ${task.result}`)));
   }
 
-  render(cx) {
+  render() {
     const t = theme();
     const { title, rows, seg, error } = this.state;
     const pct = Math.round((seg?.done ?? 0) * 100);
@@ -213,7 +213,7 @@ export default class Timeline extends View {
                     .cursor_pointer()
                     .text_color(t.muted)
                     .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                    .on_click(() => this.clear(cx))
+                    .on_click((_event, clickCx) => this.clear(clickCx))
                     .child("⌫"),
                 ),
               )
@@ -258,9 +258,11 @@ export default class Timeline extends View {
                 .when(on, (el) => el.bg(t.selected))
                 .hover((el) => el.bg(t.hover))
                 .cursor_pointer()
-                .on_click(() => {
+                .on_click((_event, clickCx) => {
+                  // The `cx` a render received speaks for that call only; a handler
+                  // must use its own, or `notify` and `spawn` report a stale context.
                   this.selected = on ? null : r.id;
-                  cx.notify();
+                  clickCx.notify();
                 })
                 .child(div().flex_none().w(56).pl(r.depth * 12).text_color(color).child(GLYPH[r.status] ?? "·"))
                 .child(div().flex_1().text_color(r.status === "pending" ? t.muted : t.foreground).child(r.title ?? r.id))

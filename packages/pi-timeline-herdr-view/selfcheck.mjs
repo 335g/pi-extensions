@@ -25,6 +25,12 @@ const stubs = {
 	v_flex: chain,
 	h_flex: chain,
 	readTextFile: async (path) => FILES.get(path) ?? null,
+	// Same contract as Herdr's: the write only lands if the file still holds `expected`.
+	writeTextFile: async (path, text, expected) => {
+		if ((FILES.get(path) ?? null) !== expected) throw new Error("the file changed under the write");
+		FILES.set(path, text);
+		return null;
+	},
 	watchFolder: () => new Promise(() => {}), // the focus poll is what this check drives
 	props: () => undefined,
 	focused: () => ({ cwd: focusedCwd }),
@@ -40,6 +46,7 @@ const needs = {
 	"gpui-base": ["v_flex", "h_flex"],
 	herdr: [
 		"readTextFile",
+		"writeTextFile",
 		"watchFolder",
 		"props",
 		"focused",
@@ -82,6 +89,13 @@ focusedCwd = "/p/two";
 await sleep(20);
 assert.equal(view.state.file, "/home/u/.pi/agent/timeline/p/two.json", "a focus change moves to that project's file");
 assert.equal(view.state.rows[0].title, "two", "and shows that project's tasks");
+
+// クリア: 書き手のコピーを空にする。セッションが次の `timeline` を呼べば戻る。
+view.clear(cx);
+await sleep(5);
+assert.equal(view.state.rows.length, 0, "clearing empties the panel");
+assert.equal(view.state.raw, `${JSON.stringify({ version: 1, tasks: [] }, null, 2)}\n`, "the copy keeps the writer's shape");
+assert.deepEqual(JSON.parse(FILES.get("/home/u/.pi/agent/timeline/p/two.json")).tasks, [], "and the file is empty on disk");
 
 // まだ誰も書いていないプロジェクトは、空のまま自分のパスを名乗る。
 focusedCwd = "/p/three";

@@ -6,7 +6,7 @@
 // pi-timeline writes <home>/.pi/agent/timeline/<folder>.json on every `timeline` tool call.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { readTextFile, watchFolder, props, focused, panes, spaces, home, theme, closeOverlay } from "herdr";
+import { readTextFile, writeTextFile, watchFolder, props, focused, panes, spaces, home, theme, closeOverlay } from "herdr";
 
 // A mod pane and an overlay have no folder of their own: use the focused pane's,
 // else the active tab's first terminal, so the tree follows the work beside it.
@@ -25,6 +25,8 @@ const ROOT = () => `${home()}/.pi/agent/timeline`;
 const GLYPH = { done: "✔", active: "▶", pending: "○", blocked: "!" };
 const WORD = { done: "done", active: "in progress", pending: "pending", blocked: "blocked" };
 const SEGMENTS = ["done", "active", "blocked", "pending"];
+/** What the clear button writes: the writer's own shape, with no tasks. */
+const EMPTY = `${JSON.stringify({ version: 1, tasks: [] }, null, 2)}\n`;
 
 // Each node takes its weight's share of its siblings, and hands that share down.
 // A node with children is measured by them; a leaf counts for its own status.
@@ -57,7 +59,7 @@ function layout(tasks) {
 
 export default class Timeline extends View {
   init(_props, cx) {
-    this.state = { title: null, rows: [], seg: null, error: null, file: null };
+    this.state = { title: null, rows: [], seg: null, error: null, file: null, raw: null };
     this.selected = null;
     this.load(cx);
     this.watch(cx);
@@ -78,11 +80,11 @@ export default class Timeline extends View {
         // The focused folder can move while this read is in flight; the newer load wins.
         if (file !== this.file()) return;
         if (raw === null) {
-          this.state = { title: null, rows: [], seg: null, error: `No timeline yet: ${file}`, file };
+          this.state = { title: null, rows: [], seg: null, error: `No timeline yet: ${file}`, file, raw };
         } else {
           const data = JSON.parse(raw);
           const tasks = (data.tasks ?? []).map((t, i) => ({ ...t, id: t.id ?? `t${i}` }));
-          this.state = { title: data.title ?? null, ...layout(tasks), error: null, file };
+          this.state = { title: data.title ?? null, ...layout(tasks), error: null, file, raw };
         }
       } catch (e) {
         this.state = { ...this.state, error: String(e) };
@@ -116,6 +118,26 @@ export default class Timeline extends View {
           this.load(c);
           c.notify();
         }
+      }
+    });
+  }
+
+  // The list belongs to the writer, so emptying its copy is the only way to make a
+  // finished plan leave the panel. The next `timeline` call writes it back. The write
+  // is a compare-and-swap against the text that was read, so a save in between fails
+  // instead of being overwritten.
+  clear(cx) {
+    const { file, raw } = this.state;
+    if (raw === null) return;
+    cx.spawn(async (c) => {
+      try {
+        await writeTextFile(file, EMPTY, raw);
+        this.selected = null;
+        this.state = { title: null, rows: [], seg: null, error: null, file, raw: EMPTY };
+      } catch (e) {
+        this.state = { ...this.state, error: String(e) };
+      } finally {
+        c.notify();
       }
     });
   }
@@ -181,6 +203,20 @@ export default class Timeline extends View {
               .items_center()
               .child(div().truncate().flex_1().font_semibold().text_color(t.foreground).child(title || "Timeline"))
               .child(div().flex_none().text_color(t.muted).child(rows.length ? `${pct}%` : ""))
+              .when(this.state.raw !== null, (el) =>
+                el.child(
+                  div()
+                    .id("timeline-clear")
+                    .flex_none()
+                    .px(4)
+                    .rounded(4)
+                    .cursor_pointer()
+                    .text_color(t.muted)
+                    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                    .on_click(() => this.clear(cx))
+                    .child("⌫"),
+                ),
+              )
               // Only an overlay copy can be dismissed; a pane copy closes with its pane.
               .when(Boolean(props()?.overlay), (el) =>
                 el.child(

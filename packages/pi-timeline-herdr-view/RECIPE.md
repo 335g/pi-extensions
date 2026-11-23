@@ -6,7 +6,7 @@ The agent's task plan from [pi-timeline](../pi-timeline), drawn inside a Herdr w
 
 ## What you see
 
-- **Header, one row**: the tree's `title` on the left (or `Timeline`), the completed percentage on the right, and a `✕` only when the copy is an overlay window.
+- **Header, one row**: the tree's `title` on the left (or `Timeline`), the completed percentage on the right, a `⌫` that empties the file when one was read, and a `✕` only when the copy is an overlay window.
 - **Progress bar**: one row of 6 px segments with 2 px gaps and 3 px radius, in the order done / in progress / blocked / pending. Segment widths are shares of the whole tree. No tasks: one flat `border`-coloured bar.
 - **Tree**: one row per task, 2 px vertical and 6 px horizontal padding, 4 px radius. A 56 px status column holds the glyph and the indent (`depth × 12 px`), then the title, then `w<n>` when the weight is not 1. The row background is `selected` for the open task, and `hover` under the pointer.
 - **Detail**: when a task is clicked, a panel under the tree (max 180 px, scrolls) shows the status glyph, the title, its share and weight, the `note` in `blocked` colour with a leading `!`, and the `result` in `muted` with a leading `→`.
@@ -23,7 +23,7 @@ The agent's task plan from [pi-timeline](../pi-timeline), drawn inside a Herdr w
 - Clicking a row opens that task's detail; clicking it again closes the detail.
 - The folder is reported by `watchFolder`, so a writer's save redraws without a timer.
 - Long titles wrap; nothing truncates except the header.
-- Nothing is editable: the mod never writes the timeline file.
+- Nothing is editable except the `⌫`: it writes the file's own shape with no tasks, compare-and-swap against the text it read, so a concurrent save fails instead of being overwritten. The next `timeline` call from the session restores the list.
 
 ## Built from
 

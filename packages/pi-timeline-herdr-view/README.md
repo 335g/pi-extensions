@@ -42,7 +42,7 @@ Then show it one of three ways:
 
 ## The file it reads
 
-`~/.pi/agent/timeline/<folder>.json`, written by the writer, never by this mod. The working folder is mirrored under that directory, so `/Users/me/src/app` reads `~/.pi/agent/timeline/Users/me/src/app.json`:
+`~/.pi/agent/timeline/<folder>.json`, written by the writer. The working folder is mirrored under that directory, so `/Users/me/src/app` reads `~/.pi/agent/timeline/Users/me/src/app.json`:
 
 ```json
 { "version": 1, "title": "optional heading", "tasks": [
@@ -62,6 +62,9 @@ Anything that writes this file works; pi-timeline is one writer, not a requireme
 
 ## Notes
 
-- The mod only reads files: no `exec`, no network. It watches the central folder with `watchFolder` for the writer's saves, and checks the focused folder once a second so a project switch is followed.
+- The `⌫` in the header empties that file (same shape, no tasks) so a finished plan leaves the panel. It is a
+  compare-and-swap against the text it last read, so a save in between fails with a message instead of being
+  overwritten. The next `timeline` call from the session writes the list back; the button does not touch the session.
+- The mod only reads files except for that button: no `exec`, no network. It watches the central folder with `watchFolder` for the writer's saves, and checks the focused folder once a second so a project switch is followed.
 - The writer keeps its copy outside any repo (`~/.pi/agent/timeline/`), so a repo stays clean and needs no `.gitignore` entry. Point `props.file` at another file when a writer puts it elsewhere.
 - No API is stable across Herdr releases; this was checked against herdr-app 0.1.16. If a release breaks it, rebuild from [RECIPE.md](./RECIPE.md).

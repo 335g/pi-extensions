@@ -169,6 +169,7 @@ interface Strings {
 	thinking: string;
 	promoteHint: string;
 	presets: string[];
+	presetHints: string[];
 	noTurns: string;
 	aborted: string;
 	emptyAnswer: string;
@@ -193,6 +194,7 @@ const JA: Strings = {
 	thinking: "考えています…",
 	promoteHint: "観点を選ぶか入力（空なら既定の観点）",
 	presets: ["結論と根拠", "決定と理由", "未解決の問い", "却下した案"],
+	presetHints: ["「何がわかったか」＋根拠", "「何をするか」＋理由", "開いたままの問い", "検討して捨てた案"],
 	noTurns: "まだやりとりがありません",
 	aborted: "中断しました",
 	emptyAnswer: "回答が空でした。ツールを使おうとした可能性があります",
@@ -237,6 +239,7 @@ const EN: Strings = {
 	thinking: "Thinking...",
 	promoteHint: "Pick a focus or type one (empty = the default focus)",
 	presets: ["Conclusion and evidence", "Decision and reason", "Open questions", "Rejected options"],
+	presetHints: ["what was learned + the evidence", "what to do + the reason", "what is still open", "options considered and dropped"],
 	noTurns: "Nothing to send yet",
 	aborted: "Interrupted",
 	emptyAnswer: "The answer was empty; the model likely tried to call a tool",
@@ -614,7 +617,7 @@ class BtwComponent implements Component, Focusable {
 	}
 
 	private bodyHeight(): number {
-		const hints = this.mode === "promote" ? 2 : 0;
+		const hints = this.mode === "promote" ? this.t.presets.length + 1 : 0;
 		// Chrome around the body: two rules, the header, the footer, and the bottom edge.
 		return Math.max(3, this.height() - this.lastEditorHeight - hints - 5);
 	}
@@ -694,11 +697,14 @@ class BtwComponent implements Component, Focusable {
 		for (const line of noticeLines) lines.push(this.frame(`  ${line}`, inner));
 
 		if (this.mode === "promote") {
-			const presetWidth = Math.max(10, Math.floor(inner / this.t.presets.length) - 6);
-			const presets = this.t.presets
-				.map((preset, index) => this.theme.fg("dim", `${index + 1}. `) + truncateToWidth(preset, presetWidth, ""))
-				.join("   ");
-			lines.push(this.frame(`  ${this.theme.fg("muted", truncateToWidth(presets, inner - 4))}`, inner));
+			const maxWidth = inner - 4;
+			this.t.presets.forEach((preset, index) => {
+				const label =
+					this.theme.fg("dim", `${index + 1}. `) +
+					this.theme.fg("muted", preset) +
+					this.theme.fg("dim", ` — ${this.t.presetHints[index]}`);
+				lines.push(this.frame(`  ${truncateToWidth(label, maxWidth)}`, inner));
+			});
 			lines.push(
 				this.frame(
 					`  ${this.theme.fg("dim", truncateToWidth(`${this.t.promoteHint}  5. ${transcriptLabel(this.t)}`, inner - 4))}`,

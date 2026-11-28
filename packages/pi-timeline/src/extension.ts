@@ -369,6 +369,7 @@ export default function (pi: ExtensionAPI) {
 			"Each task is one bounded action with a concrete target (e.g. \"add parseArgs to src/cli.ts\"), not an umbrella phase.",
 			"When you don't yet know the concrete steps, start with one investigation task, then add file-level steps on the next call.",
 			"When a task finishes, set its status to done and put a one-line conclusion in its `result` field so /timeline shows the outcome.",
+			"When all tasks are done and you start a new piece of work, publish fresh ids; the finished list clears automatically.",
 			"Use parent tasks only to group concrete children, never as stand-alone placeholders.",
 		],
 		parameters: schema,

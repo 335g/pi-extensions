@@ -30,6 +30,8 @@ pi install @335g/pi-timeline
 
 The model publishes the plan with one tool. Tasks are matched by id: an existing id updates that task, a new id appends it, and tasks not mentioned stay. Reusing an id keeps its timings.
 
+When the previous plan is all `done` and a new id arrives, the finished list is cleared automatically and replaced by the new plan.
+
 ```json
 { "tasks": [
   { "id": "1", "title": "Plan the change", "status": "done", "result": "Broke it into 3 tasks" },

@@ -94,6 +94,38 @@ test("merge carries a result across updates", () => {
 	assert.equal(updated[0].result, "fixed", "result survives an update without re-sending it");
 });
 
+test("merge clears the list when all tasks are done and new ids arrive", () => {
+	const done = merge([], [
+		{ id: "1", title: "a", status: "done", result: "fixed" },
+		{ id: "2", title: "b", status: "done" },
+	], 0);
+	// 同じ id の再送はクリアしない（結果の追記など）。
+	const reseed = merge(done, [{ id: "1", title: "a", status: "done", result: "fixed" }], 1000);
+	assert.deepEqual(reseed.map((t) => t.id), ["1", "2"]);
+
+	// 新 id が現れたら完了済み一覧を捨てて、新しいリストだけにする。
+	const next = merge(done, [{ id: "3", title: "c", status: "active" }], 5000);
+	assert.deepEqual(
+		next.map((t) => [t.id, t.status]),
+		[["3", "active"]],
+		"finished tasks do not survive the next plan",
+	);
+	assert.equal(next[0].startedAt, 5000, "a fresh plan starts its own clock");
+});
+
+test("merge does not clear when the previous plan is still running or blocked", () => {
+	const running = merge([], [
+		{ id: "1", title: "a", status: "done" },
+		{ id: "2", title: "b", status: "active" },
+	], 0);
+	const next = merge(running, [{ id: "3", title: "c" }], 5000);
+	assert.deepEqual(
+		next.map((t) => t.id),
+		["1", "2", "3"],
+		"a running task keeps the whole list",
+	);
+});
+
 test("lines puts children under their parent, depth first", () => {
 	const tasks = merge([], [
 		{ id: "1", title: "root" },

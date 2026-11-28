@@ -49,11 +49,21 @@ export const mirrorPath = (agentDir: string, cwd: string): string =>
  * 入力に現れない既存タスクは残す。時刻は同じ id の前回値から引き継ぎ、
  * active / done になった瞬間だけ刻む。空 id・空 title・重複 id は捨て、
  * 存在しない親は根に戻す。
+ *
+ * 例外: 前回のタスクがすべて done で、入力に新しい id が現れたら、次の作業が始まったとみなして
+ * 完了済みの一覧を一度クリアする（/timeline-reset 相当を自動化）。
  */
 export function merge(prev: readonly Task[], input: readonly TaskInput[], now: number): Task[] {
+	// 全 done からの新 id でリセット。同じ id の再送（結果の追記など）ではクリアしない。
+	const hasNewId = input.some((raw) => {
+		const id = String(raw?.id ?? "").trim();
+		return id !== "" && !prev.some((t) => t.id === id);
+	});
+	const base = prev.length > 0 && prev.every((t) => t.status === "done") && hasNewId ? [] : prev;
+
 	const byId = new Map<string, Task>();
-	for (const t of prev) byId.set(t.id, t);
-	const order: string[] = prev.map((t) => t.id);
+	for (const t of base) byId.set(t.id, t);
+	const order: string[] = base.map((t) => t.id);
 	const tasks = new Map<string, Task>(byId);
 	const seen = new Set<string>();
 	for (const raw of input) {

@@ -4,8 +4,8 @@ type Theme = { fg(key: string, text: string): string; bold(text: string): string
 
 /** `?` の一覧。1 行のヒントには入り切らないので、ここに全部書く。 */
 const KEY_HELP: [string, string][] = [
-	["j / k", "選択を上下（↑ / ↓ も同じ）"],
-	["Ctrl-f / Ctrl-b", "ページ送り（PgDn / PgUp も同じ）"],
+	["j / k", "1 行スクロール（↑ / ↓ も同じ）"],
+	["Ctrl-f / Ctrl-b", "1 ページスクロール（PgDn / PgUp も同じ）"],
 	["l", "選択コメントを要約して枠の内側に差し込む"],
 	["L", "未要約のコメントをまとめて要約"],
 	["i", "選択コメントの直後の作業を要約"],

@@ -9,10 +9,9 @@ import {
 	type Mode,
 	type Range,
 	canMove,
-	pageTarget,
+	cardAt,
+	lineScroll,
 	panelRows,
-	revealOffset,
-	scrollWithin,
 	sliceWindow,
 	toggleShow,
 	type Show,
@@ -90,6 +89,7 @@ class SummaryPanel {
 	private help: { hide(): void } | undefined;
 	private selected = 0;
 	private offset = 0;
+	private winRows = 0;
 	private renderedWidth = -1;
 	private renderedSelected = -2;
 	private unsubStore: (() => void) | undefined;
@@ -192,6 +192,7 @@ class SummaryPanel {
 		}
 		const header = this.mode === "handoff" ? this.coverageHeader(width) : [];
 		const rows = Math.max(1, this.visibleRows() - header.length);
+		this.winRows = rows;
 		const win = this.phase === "ready" ? sliceWindow(this.bodyLines, this.offset, rows) : { lines: [], offset: this.offset };
 		this.offset = win.offset;
 		const body =
@@ -255,7 +256,7 @@ class SummaryPanel {
 		const moves = MODE_TRANSITIONS[this.mode]
 			.map((m) => `${MODE_KEYS_FOR[m]} ${MODE_LABELS[m]}`)
 			.join(" / ");
-		return `j/k 選択、l/L 要約、i/I 作業、? キー一覧、Esc 閉じる｜${moves}`;
+		return `j/k スクロール、l/L 要約、i/I 作業、? キー一覧、Esc 閉じる｜${moves}`;
 	}
 
 	/** overlay は最下部 1 行（pi のフッタ）を残し、枠 4 行を引いた残りを本文に使う。 */
@@ -347,29 +348,24 @@ class SummaryPanel {
 			});
 			return this.tui.requestRender();
 		}
-		const rows = this.visibleRows();
-		if (matchesKey(data, "down") || matchesKey(data, "j") || matchesKey(data, "up") || matchesKey(data, "k")) {
-			if (this.ranges.length === 0) return;
-			const delta = matchesKey(data, "down") || matchesKey(data, "j") ? 1 : -1;
-			const next = Math.max(0, Math.min(this.ranges.length - 1, this.selected + delta));
-			// 選択が変わらない（末尾でさらに下、など）ときは会話の中をずらす。
-			this.offset =
-				next === this.selected
-					? scrollWithin(this.ranges[next], this.offset, rows, delta)
-					: revealOffset(this.ranges[next], this.offset, rows, delta);
-			this.selected = next;
-			this.note = "";
-			return this.tui.requestRender();
-		}
-		const forward = matchesKey(data, "pagedown") || matchesKey(data, "ctrl+f");
-		const back = matchesKey(data, "pageup") || matchesKey(data, "ctrl+b");
-		if (!forward && !back) return;
-		const target = pageTarget(this.ranges, this.offset, rows, forward ? 1 : -1);
-		if (target < 0) return;
-		this.selected = target;
+		const rows = this.winRows || this.visibleRows();
+		if (this.ranges.length === 0) return;
+		const scroll =
+			matchesKey(data, "down") || matchesKey(data, "j")
+				? 1
+				: matchesKey(data, "up") || matchesKey(data, "k")
+					? -1
+					: matchesKey(data, "pagedown") || matchesKey(data, "ctrl+f")
+						? rows
+						: matchesKey(data, "pageup") || matchesKey(data, "ctrl+b")
+							? -rows
+							: 0;
+		if (!scroll) return;
+		this.offset = lineScroll(this.offset, rows, this.bodyLines.length, scroll);
+		// 選択は画面の先頭の会話に合わせる。c / l / t は常に見えている会話に効く。
+		this.selected = cardAt(this.ranges, this.offset);
 		this.note = "";
-		this.offset = this.ranges[target].start;
-		this.tui.requestRender();
+		return this.tui.requestRender();
 	}
 
 	/** 選択コメント（all なら未要約の全コメント）の要約をバックグラウンドで開始する。 */

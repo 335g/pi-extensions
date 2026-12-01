@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boxWidth, canMove, modeForKey, pageTarget, panelRows, revealOffset, scrollWithin, sliceWindow, toggleShow } from "../src/panel.ts";
+import { boxWidth, canMove, cardAt, lineScroll, modeForKey, panelRows, sliceWindow, toggleShow } from "../src/panel.ts";
 
 test("本文の上限は端末の 60% で、最低 3 行", () => {
 	assert.equal(panelRows(40), 24);
@@ -26,53 +26,31 @@ test("吹き出しの幅は端末幅に従い、100 桁で頭打ち", () => {
 	assert.equal(boxWidth(6), 10);
 });
 
-test("選択した会話が見える位置まで offset を寄せる", () => {
-	assert.equal(revealOffset({ start: 30, end: 40 }, 0, 24), 17);
-	assert.equal(revealOffset({ start: 0, end: 5 }, 10, 24), 0);
-	assert.equal(revealOffset({ start: 20, end: 23 }, 0, 24), 0);
-	assert.equal(revealOffset({ start: 0, end: 29 }, 0, 24), 0);
-	assert.equal(revealOffset(undefined, 7, 24), 7);
+test("スクロールは 1 行単位で本文の範囲に丸められる", () => {
+	assert.equal(lineScroll(10, 24, 50, 1), 11);
+	assert.equal(lineScroll(10, 24, 50, -1), 9);
+	assert.equal(lineScroll(0, 24, 50, -1), 0);
+	assert.equal(lineScroll(56, 24, 50, 1), 26);
+	assert.equal(lineScroll(5, 24, 10, 1), 0);
 });
 
-test("窓より高い会話は移動方向の端に寄せる", () => {
-	assert.equal(revealOffset({ start: 10, end: 49 }, 0, 24), 10);
-	assert.equal(revealOffset({ start: 10, end: 49 }, 0, 24, -1), 26);
+test("ページ送りは窓の行数だけ動く", () => {
+	assert.equal(lineScroll(0, 10, 50, 10), 10);
+	assert.equal(lineScroll(45, 10, 50, 10), 40);
+	assert.equal(lineScroll(45, 10, 50, -10), 35);
 });
 
-test("窓より高い会話の中をずらして下端まで見せる", () => {
-	const range = { start: 10, end: 49 };
-	assert.equal(scrollWithin(range, 10, 24, 1), 26);
-	assert.equal(scrollWithin(range, 26, 24, 1), 26);
-	assert.equal(scrollWithin({ start: 10, end: 79 }, 10, 24, 1), 33);
-	assert.equal(scrollWithin({ start: 10, end: 79 }, 33, 24, -1), 10);
-});
-
-test("窓に収まる会話では中のスクロールをしない", () => {
-	assert.equal(scrollWithin({ start: 10, end: 15 }, 3, 24, 1), 3);
-	assert.equal(scrollWithin(undefined, 3, 24, 1), 3);
-});
-
-test("ページ送りは画面外に出る最初の会話を選ぶ", () => {
-	const ranges = [
-		{ start: 0, end: 4 },
-		{ start: 6, end: 10 },
-		{ start: 12, end: 16 },
-		{ start: 18, end: 22 },
-		{ start: 24, end: 28 },
-	];
-	assert.equal(pageTarget(ranges, 0, 17, 1), 3);
-	assert.equal(pageTarget(ranges, 0, 10, 1), 2);
-	assert.equal(pageTarget(ranges, 25, 10, 1), 4);
-});
-
-test("戻るページ送りは画面より上で最後の会話を選ぶ", () => {
+test("選択は画面の先頭行を含む会話になる", () => {
 	const ranges = [
 		{ start: 0, end: 4 },
 		{ start: 6, end: 10 },
 		{ start: 12, end: 16 },
 	];
-	assert.equal(pageTarget(ranges, 12, 10, -1), 1);
-	assert.equal(pageTarget(ranges, 0, 10, -1), 0);
+	assert.equal(cardAt(ranges, 0), 0);
+	assert.equal(cardAt(ranges, 4), 0);
+	assert.equal(cardAt(ranges, 5), 1);
+	assert.equal(cardAt(ranges, 12), 2);
+	assert.equal(cardAt(ranges, 99), 2);
 });
 
 test("表示は本文・要約・作業を個別に切り替え、最後の 1 種は消せない", () => {

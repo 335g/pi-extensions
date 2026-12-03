@@ -18,8 +18,13 @@ export interface CommitMessage {
  * This is a lightweight fallback used when the LLM is unavailable.
  * No diff-content analysis — that would duplicate the LLM prompt's
  * domain logic and drift independently.
+ *
+ * Exported so the LLM path can derive a type when the model emits one that is
+ * not a Conventional Commit type.
  */
-function determineType(nameStatusEntries: ParsedNameStatus[]): CommitType {
+export function determineType(
+  nameStatusEntries: ParsedNameStatus[],
+): CommitType {
   const paths = nameStatusEntries.map((e) => e.path);
   if (paths.length === 0) return "refactor";
 
@@ -69,7 +74,7 @@ function determineType(nameStatusEntries: ParsedNameStatus[]): CommitType {
  * No diff-content parsing — this is a read-only fallback. The LLM path
  * handles semantic subject generation.
  */
-function extractSubject(
+export function extractSubject(
   type: CommitType,
   nameStatusEntries: ParsedNameStatus[],
   jp: boolean,

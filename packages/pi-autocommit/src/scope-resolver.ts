@@ -100,7 +100,7 @@ function matchMapping(
   let bestScore = -1;
 
   for (const [pattern, scope] of Object.entries(mapping)) {
-    if (picomatch.isMatch(path, pattern)) {
+    if (matchesPattern(path, pattern)) {
       const score = literalLength(pattern);
       if (score > bestScore) {
         bestScore = score;
@@ -110,6 +110,19 @@ function matchMapping(
   }
 
   return bestScope;
+}
+
+/**
+ * Match one path against one mapping key.
+ *
+ * A key without a wildcard is also a directory prefix: `packages/app` covers
+ * `packages/app/src/a.ts`. Without that, forgetting the `/**` made the key
+ * match nothing, the whole group fell through to the heuristic, and every
+ * commit silently received the same generic top-level scope.
+ */
+function matchesPattern(path: string, pattern: string): boolean {
+  if (!/[*?]/.test(pattern) && path.startsWith(`${pattern}/`)) return true;
+  return picomatch.isMatch(path, pattern);
 }
 
 /**

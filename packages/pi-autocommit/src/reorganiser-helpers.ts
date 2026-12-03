@@ -160,6 +160,10 @@ export function parseNameStatusPaths(nameStatus: string): string[] {
  * second silent LLM roundtrip. When the staged diff is too large for the LLM
  * (see {@link MAX_LLM_DIFF_CHARS}) the emitted warning says so, since the
  * lost split quality is otherwise unexplained.
+ *
+ * @param reason Why the split was abandoned. Carried into the event, because a
+ *   collapsed batch is only explainable afterwards if the cause was recorded
+ *   when it happened.
  */
 export async function fallbackSingleCommit(
   ctx: ExtensionContext,
@@ -167,6 +171,7 @@ export async function fallbackSingleCommit(
   store: ReorganiserStore,
   events: PipelineEvent[],
   complete?: CompleteFn,
+  reason?: string,
 ): Promise<void> {
   // An oversized diff is replaced by its name-status manifest: reading it
   // would allocate the string that crashes the process, and the manifest still
@@ -202,13 +207,16 @@ export async function fallbackSingleCommit(
   }
 
   const subject = message.split("\n")[0];
+  const cause = [reason, llmFailure && `LLM call failed — ${llmFailure}`]
+    .filter((part): part is string => !!part)
+    .join("; ");
   events.push({
     type: "fallback",
     message: oversized
       ? `Staged diff is too large for the LLM split (> ${MAX_LLM_DIFF_CHARS} bytes) — ` +
         `the commit message was built from the file list. Fell back to a single commit:\n${subject}`
       : `Reorganisation fell back to a single commit${
-          llmFailure ? ` (LLM call failed — ${llmFailure})` : ""
+          cause ? ` (${cause})` : ""
         }:\n${subject}`,
   });
 }

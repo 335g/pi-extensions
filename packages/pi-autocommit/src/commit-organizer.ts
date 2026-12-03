@@ -42,6 +42,15 @@ import { detectLanguage, languageName, userMessageTexts } from "./language.js";
 /** Marker used for checkpoint commits created at `turn_end`. */
 export const CHECKPOINT_COMMIT_MARKER = "wip(checkpoint):";
 
+/**
+ * Why a reorganisation had nothing to commit groups and collapsed into one
+ * commit. The proposal returns an empty list when the model's answer could not
+ * be parsed and when the diff exceeded what the model was given, so a
+ * collapsed batch is not a guess — it is one of these two.
+ */
+const NO_GROUPS_REASON =
+  "no commit groups were proposed (unparseable model answer, or the staged diff was too large to hand over)";
+
 /** Conventional Commit `type`/`scope` extracted from a subject line. */
 interface TypeScope {
   type: string;
@@ -416,7 +425,14 @@ export async function organizeCheckpointCommits(
 
     if (groups.length === 0) {
       // No logical groups: fall back to one commit.
-      await fallbackSingleCommit(ctx, config, store, events, complete);
+      await fallbackSingleCommit(
+        ctx,
+        config,
+        store,
+        events,
+        complete,
+        NO_GROUPS_REASON,
+      );
       organised = true;
       events.push({
         type: "stage-changed",
@@ -441,15 +457,22 @@ export async function organizeCheckpointCommits(
     return { events, organised };
   } catch (error) {
     // Fall back to a single commit so checkpoint commits are not left half-organised.
+    const cause = error instanceof Error ? error.message : String(error);
     try {
       await stageForFallback(store, config);
-      await fallbackSingleCommit(ctx, config, store, events, complete);
+      await fallbackSingleCommit(
+        ctx,
+        config,
+        store,
+        events,
+        complete,
+        `split failed — ${cause}`,
+      );
       organised = true;
     } catch {
-      const message = error instanceof Error ? error.message : String(error);
       events.push({
         type: "error",
-        message: `pi-autocommit: reorganisation failed — ${message}`,
+        message: `pi-autocommit: reorganisation failed — ${cause}`,
       });
     }
     events.push({
@@ -659,7 +682,14 @@ async function assembleAndCommit(
     );
 
     if (groups.length === 0) {
-      await fallbackSingleCommit(ctx, config, store, events);
+      await fallbackSingleCommit(
+        ctx,
+        config,
+        store,
+        events,
+        undefined,
+        NO_GROUPS_REASON,
+      );
       organised = true;
       events.push({
         type: "stage-changed",
@@ -682,15 +712,22 @@ async function assembleAndCommit(
     });
     return { events, organised };
   } catch (error) {
+    const cause = error instanceof Error ? error.message : String(error);
     try {
       await stageForFallback(store, config);
-      await fallbackSingleCommit(ctx, config, store, events);
+      await fallbackSingleCommit(
+        ctx,
+        config,
+        store,
+        events,
+        undefined,
+        `split failed — ${cause}`,
+      );
       organised = true;
     } catch {
-      const message = error instanceof Error ? error.message : String(error);
       events.push({
         type: "error",
-        message: `pi-autocommit: reorganisation failed — ${message}`,
+        message: `pi-autocommit: reorganisation failed — ${cause}`,
       });
     }
     events.push({
@@ -844,11 +881,16 @@ async function proposeCommitGroups(
   const size = await store.getStagedDiffSize();
 
   if (size === 0 || size <= MAX_LLM_DIFF_CHARS) {
-    const { diff } = await store.getStagedMaterials();
+    const { diff, nameStatus } = await store.getStagedMaterials();
     if (!diff) {
       return [];
     }
-    return completeCommitGroups(ctx, config, { diff, reasoning }, complete);
+    return completeCommitGroups(
+      ctx,
+      config,
+      { diff, reasoning, paths: parseNameStatusPaths(nameStatus) },
+      complete,
+    );
   }
 
   const nameStatus = await store.getStagedNameStatus();
@@ -879,7 +921,12 @@ async function proposeCommitGroups(
 
     if (!diff) continue;
     groups.push(
-      ...(await completeCommitGroups(ctx, config, { diff, reasoning }, complete)),
+      ...(await completeCommitGroups(
+        ctx,
+        config,
+        { diff, reasoning, paths: files },
+        complete,
+      )),
     );
   }
   return groups;
@@ -955,7 +1002,14 @@ export async function reorganiseSelectedRange(
         complete,
       );
       if (groups.length === 0) {
-        await fallbackSingleCommit(ctx, config, store, events, complete);
+        await fallbackSingleCommit(
+          ctx,
+          config,
+          store,
+          events,
+          complete,
+          NO_GROUPS_REASON,
+        );
         events.push({
           type: "organised",
           checkpointCount: commitCount,
@@ -985,19 +1039,26 @@ export async function reorganiseSelectedRange(
         });
         return { events, organised: false };
       }
+      const cause = error instanceof Error ? error.message : String(error);
       try {
         await stageForFallback(store, config);
-        await fallbackSingleCommit(ctx, config, store, events, complete);
+        await fallbackSingleCommit(
+          ctx,
+          config,
+          store,
+          events,
+          complete,
+          `split failed — ${cause}`,
+        );
         events.push({
           type: "organised",
           checkpointCount: commitCount,
           commitCount: 1,
         });
       } catch {
-        const message = error instanceof Error ? error.message : String(error);
         events.push({
           type: "error",
-          message: `pi-autocommit: 範囲の再編成に失敗しました — ${message}`,
+          message: `pi-autocommit: 範囲の再編成に失敗しました — ${cause}`,
         });
       }
     }
@@ -1100,7 +1161,14 @@ export async function reorganiseSelectedRange(
     );
 
     if (groups.length === 0) {
-      await fallbackSingleCommit(ctx, config, store, events, complete);
+      await fallbackSingleCommit(
+        ctx,
+        config,
+        store,
+        events,
+        complete,
+        NO_GROUPS_REASON,
+      );
       events.push({
         type: "organised",
         checkpointCount: commitCount,

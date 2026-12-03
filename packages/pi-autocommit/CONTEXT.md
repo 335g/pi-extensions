@@ -90,7 +90,7 @@ The LLM model used to generate commit messages. Specified in `config.model` in `
 _Avoid_: commit model, LLM model
 
 **Scope mapping**
-A user-defined mapping from changed file paths to a fixed Conventional Commits scope, specified in `.pi/pi-autocommit.json` under `scope`. When present, the commit scope is determined by a deterministic path-matching module rather than the LLM, so the scope stays stable across reorganised commits.
+A user-defined mapping from changed file paths to a fixed Conventional Commits scope, specified in `.pi/pi-autocommit.json` under `scope`. When present, the commit scope is determined by a deterministic path-matching module rather than the LLM, so the scope stays stable across reorganised commits. Keys are picomatch globs; a key without a wildcard also matches its subtree (`packages/app` covers `packages/app/src/a.ts`), because a key that quietly matched nothing used to fall through to the generic top-level scope.
 _Avoid_: scope config, scope rules
 
 **Commit message language**
@@ -106,6 +106,14 @@ _Avoid_: language detection (this is scoped to commit messages)
 **Manual organise command**
 A slash command (`/autocommit-organise`) that reorganises checkpoint commits on demand. With no argument it reorganises all checkpoint commits at HEAD; when a checkpoint session is chosen from a popup, it reorganises only that session's checkpoints, including scattered stray checkpoints.
 _Avoid_: organize command, manual commit, /organize
+
+**Reorganisation log**
+One JSON line per reorganisation appended to `<gitdir>/pi-autocommit.log`: mode, session, checkpoint and commit counts, and every message that was shown. The notifications scroll away with the turn, so this is the only record of why a batch collapsed into one commit, was skipped, or merged with the previous group. Best-effort — a failed write never breaks a reorganisation.
+_Avoid_: audit trail, debug log
+
+**Subject repair**
+Fixing the first line of a generated message before it is committed: a type outside the Conventional Commit types (the model copying the prompt's `type:` placeholder, as in `type(packages): fix`) is replaced by a valid type — salvaged from a `type: feat: …` echo, otherwise derived from the changed paths — and a summary that is empty, the word `description`, or a bare type name is replaced by the path-derived one.
+_Avoid_: message sanitising, type coercion
 
 ## Interactive reorganisation
 

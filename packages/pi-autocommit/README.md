@@ -172,7 +172,7 @@ By default, the commit scope is inferred by the LLM from the changed file paths.
 }
 ```
 
-Keys are [picomatch](https://github.com/micromatch/picomatch) globs evaluated against the changed file paths. When a commit touches files that all resolve to the **same** scope, that scope is used; if files resolve to **different** scopes (or none match), the scope is omitted (`type: subject`). The most specific (longest literal) glob wins on conflict.
+Keys are [picomatch](https://github.com/micromatch/picomatch) globs evaluated against the changed file paths. A key with no wildcard is also a directory prefix, so `packages/frontend` covers `packages/frontend/src/a.ts` without the `/**`. When a commit touches files that all resolve to the **same** scope, that scope is used; if files resolve to **different** scopes (or none match), the scope is omitted (`type: subject`). The most specific (longest literal) glob wins on conflict.
 
 Once `scope` is set, the LLM is instructed to write `type: subject` (no scope) and the scope is injected deterministically — so the scope never drifts. When `scope` is unset, the previous LLM-driven behaviour is preserved.
 
@@ -211,6 +211,23 @@ To disable the behaviour:
 ```json
 { "mergeSimilarPrevious": false }
 ```
+
+## Troubleshooting a batch that looks wrong
+
+Every reorganisation appends one JSON line to `<gitdir>/pi-autocommit.log` — the mode, the session, how many checkpoints became how many commits, and every message that was shown. When a batch from an hour ago collapsed into one commit, this is the record of why:
+
+```sh
+jq -c 'select(.organised and .commits == 1)' .git/pi-autocommit.log | tail
+```
+
+Typical lines:
+
+- `fallback` with `split failed — …` — the proposed split was thrown away (an uncovered file, an unparseable answer). Nothing was lost; the batch was just not split.
+- `fallback` with `no commit groups were proposed` — the model answered something unparsable, or the staged diff was too large to hand over.
+- `checkpoints: 0` — nothing was pending: a commit from another terminal landed on top of the checkpoint run, or the run had already been organised.
+- `merged` — the previous commit group was re-consolidated with this run.
+
+The log rotates to `pi-autocommit.log.1` at 1 MB.
 
 ## Commit Message Convention
 

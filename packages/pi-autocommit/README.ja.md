@@ -175,7 +175,7 @@ git リポジトリ外では設定に関わらず何もしません。
 }
 ```
 
-キーは [picomatch](https://github.com/micromatch/picomatch) の glob で、変更ファイルパスに対して評価されます。1コミット内の全ファイルが **同じ scope** に解決された時その scope が採用され、**異なる scope** に解決された時（またはどれにもマッチしない時）は scope が省略されます（`type: subject`）。複数マッチした時は最も具体的な（リテラルが長い）glob が優先されます。
+キーは [picomatch](https://github.com/micromatch/picomatch) の glob で、変更ファイルパスに対して評価されます。ワイルドカードを含まないキーはディレクトリの前方一致としても扱われるため、`packages/frontend` は `/**` を書かずに `packages/frontend/src/a.ts` にマッチします。1コミット内の全ファイルが **同じ scope** に解決された時その scope が採用され、**異なる scope** に解決された時（またはどれにもマッチしない時）は scope が省略されます（`type: subject`）。複数マッチした時は最も具体的な（リテラルが長い）glob が優先されます。
 
 `scope` を設定すると LLM には `type: subject`（scope なし）で書くよう指示し、scope は決定論モジュールが注入します — これにより scope がブレることがありません。`scope` 未設定時は従来通り LLM が推論する挙動が維持されます。
 
@@ -214,6 +214,23 @@ checkpoint コミットも再編成も gitlink 更新や `.gitmodules` の変更
 ```json
 { "mergeSimilarPrevious": false }
 ```
+
+## まとまらなかったバッチを調べる
+
+再編成のたびに `<gitdir>/pi-autocommit.log` へ 1 行の JSON が追記されます — モード、セッション、チェックポイント何件が何コミットになったか、そして画面に出したメッセージ全部です。1 時間前に 1 コミットへ潰れていたバッチの理由はここに残っています:
+
+```sh
+jq -c 'select(.organised and .commits == 1)' .git/pi-autocommit.log | tail
+```
+
+典型的な行:
+
+- `fallback` かつ `split failed — …` — 提案された分割を捨てた（グループに属さないファイルがあった、応答が解釈できなかった）。何も失われてはいない。単に分割されなかっただけ。
+- `fallback` かつ `no commit groups were proposed` — モデルの応答が解釈できないか、差分が大きすぎて渡せなかった。
+- `checkpoints: 0` — 保留が無かった。別ターミナルのコミットがチェックポイントの上に乗ったか、すでに整理済み。
+- `merged` — 前回のコミット群と統合して再編成した。
+
+ログは 1 MB で `pi-autocommit.log.1` にローテートします。
 
 ## コミットメッセージ規約
 

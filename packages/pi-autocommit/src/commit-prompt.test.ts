@@ -6,6 +6,7 @@ import {
   completeSingleMessage,
   extractAssistantContext,
   MAX_LLM_DIFF_CHARS,
+  normaliseMessageSubject,
 } from "./commit-prompt.js";
 import type { PiAutocommitConfig } from "./config.js";
 
@@ -524,5 +525,108 @@ void describe("provider request options", () => {
       ),
       /LLM request failed: 400: MissingSessionID/,
     );
+  });
+});
+
+// ── subject repair ───────────────────────────────────────
+
+void describe("normaliseMessageSubject", () => {
+  void it("keeps a well-formed subject as it is", () => {
+    const msg = "feat(auth): add login\n\nBody.";
+    assert.strictEqual(
+      normaliseMessageSubject(msg, ["src/auth.ts"], config()),
+      msg,
+    );
+  });
+
+  void it("salvages the real subject after a copied `type:` placeholder", () => {
+    // Observed in history: `type(packages): feat: btw …`.
+    assert.strictEqual(
+      normaliseMessageSubject(
+        "type: feat: add history scroll",
+        ["packages/btw/index.ts"],
+        config(),
+      ),
+      "feat: add history scroll",
+    );
+  });
+
+  void it("derives the type and summary from the files when nothing is salvageable", () => {
+    assert.strictEqual(
+      normaliseMessageSubject("type: fix", ["README.md"], config()),
+      // docs-only path, Japanese off → the heuristic summary.
+      "docs: update documentation",
+    );
+  });
+
+  void it("keeps a usable summary that follows an invalid type", () => {
+    assert.strictEqual(
+      normaliseMessageSubject(
+        "type: 履歴スクロールを拡張",
+        ["packages/btw/index.ts"],
+        config(),
+      ),
+      "refactor: 履歴スクロールを拡張",
+    );
+  });
+
+  void it("leaves the body untouched", () => {
+    assert.strictEqual(
+      normaliseMessageSubject(
+        "type: fix\n\n詳細な説明。\n\nBREAKING CHANGE: x",
+        ["README.md"],
+        config(),
+      ),
+      "docs: update documentation\n\n詳細な説明。\n\nBREAKING CHANGE: x",
+    );
+  });
+});
+
+void describe("completeCommitGroups prompt", () => {
+  void it("lists the staged paths so the model can cover every file", async () => {
+    let sent = "";
+    const complete: CompleteFn = async (_model, context) => {
+      sent = context.messages[0]?.content ?? "";
+      return {
+        role: "assistant",
+        content: [{ type: "text", text: "" }],
+      } as never;
+    };
+
+    await completeCommitGroups(
+      makeCtx(stubModel),
+      config(),
+      {
+        diff: "diff",
+        reasoning: "",
+        paths: ["src/a.ts", "README.md"],
+      },
+      complete,
+    ).catch(() => {});
+
+    assert.ok(sent.includes("src/a.ts"));
+    assert.ok(sent.includes("README.md"));
+    assert.ok(sent.includes("exactly one group"));
+  });
+
+  void it("never shows a literal `type:` line the model can copy", async () => {
+    let system = "";
+    const complete: CompleteFn = async (_model, context) => {
+      system = context.systemPrompt;
+      return {
+        role: "assistant",
+        content: [{ type: "text", text: "" }],
+      } as never;
+    };
+
+    await completeCommitGroups(
+      makeCtx(stubModel),
+      config(),
+      { diff: "diff", reasoning: "" },
+      complete,
+    ).catch(() => {});
+
+    assert.ok(system.includes("<type>: <one-line summary>"));
+    assert.ok(!/^type: description/m.test(system));
   });
 });

@@ -332,7 +332,7 @@ async function organisePendingCheckpoints(
         sessionId,
       ),
   );
-  await handlePipelineEvents(ctx, statusIndicator, result.events);
+  await reportOrganiseResult(ctx, git, config, statusIndicator, result);
   return result.organised ? "organised" : "failed";
 }
 
@@ -597,6 +597,7 @@ export default function (pi: ExtensionAPI) {
         const event = { type: "agent_end", messages: [] } as AgentEndEvent;
         await maybeRunInteractiveReorganise(
           ctx,
+          git,
           config,
           event,
           statusIndicator,
@@ -949,6 +950,7 @@ export default function (pi: ExtensionAPI) {
       if (config.organiseMode !== "auto") {
         await maybeRunInteractiveReorganise(
           ctx,
+          git,
           config,
           event,
           statusIndicator,
@@ -970,7 +972,7 @@ export default function (pi: ExtensionAPI) {
               sessionId,
             ),
         );
-        await handlePipelineEvents(ctx, statusIndicator, result.events);
+        await reportOrganiseResult(ctx, git, config, statusIndicator, result);
         if (result.organised) {
           pendingSinceOrganise = 0;
           recentAssistantMessages = [];

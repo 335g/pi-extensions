@@ -602,7 +602,11 @@ export async function completeCommitGroups(
 
   const scopeManaged = hasScopeMapping(config);
   const systemPrompt = buildGroupsSystemPrompt(config);
-  const userContent = buildGroupsUserContent(input.diff, input.reasoning);
+  const userContent = buildGroupsUserContent(
+    input.diff,
+    input.reasoning,
+    input.paths,
+  );
 
   const adapter = complete ?? defaultComplete;
 
@@ -616,8 +620,9 @@ export async function completeCommitGroups(
   const cleaned = cleanupResponse(text);
   const groups = parseCommitGroups(cleaned);
 
-  if (scopeManaged) {
-    for (const group of groups) {
+  for (const group of groups) {
+    group.message = normaliseMessageSubject(group.message, group.files, config);
+    if (scopeManaged) {
       group.message = injectScopeIntoMessage(
         group.message,
         group.files,
@@ -648,8 +653,9 @@ function buildSingleSystemPrompt(config: PiAutocommitConfig): string {
 
   const rules = [
     scopeManaged
-      ? "Subject format: `type: brief summary` — do NOT add a scope; the scope is applied automatically from the changed paths."
-      : "Subject format: `type(scope): brief summary`",
+      ? "Subject format: `<type>: <summary>` — do NOT add a scope; the scope is applied automatically from the changed paths."
+      : "Subject format: `<type>(<scope>): <summary>` (the scope is optional)",
+    `Replace \`<type>\` with one of: ${Object.keys(COMMIT_TYPES).join(", ")}. The literal word \`type\` is never a valid type.`,
     `Subject: ${subjectLangInstruction(config)}`,
     `Body: list each changed file, describe what changed and why. ${bodyLangInstruction(config)}`,
     "Footer: add `BREAKING CHANGE: ...` when there is a breaking change.",
@@ -735,11 +741,12 @@ export async function completeSingleMessage(
     const text = await callLlm(ctx, model, adapter, systemPrompt, userContent);
 
     const cleaned = cleanupResponse(text);
+    const paths = parseNameStatus(input.nameStatus).map((e) => e.path);
+    const normalised = normaliseMessageSubject(cleaned, paths, config);
     if (scopeManaged) {
-      const paths = parseNameStatus(input.nameStatus).map((e) => e.path);
-      return injectScopeIntoMessage(cleaned, paths, config);
+      return injectScopeIntoMessage(normalised, paths, config);
     }
-    return cleaned;
+    return normalised;
   } catch (error) {
     // LLM path failed — fall through to heuristic, reporting why.
     const reason = error instanceof Error ? error.message : String(error);

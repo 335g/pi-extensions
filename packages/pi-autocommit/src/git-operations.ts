@@ -43,6 +43,19 @@ export class GitOperations {
   }
 
   /**
+   * Absolute path of the git directory (`.git`, or the worktree's git dir).
+   * Used for artefacts that must stay out of the working tree.
+   */
+  async getGitDir(): Promise<string | null> {
+    const { stdout, code } = await this.pi.exec("git", [
+      "rev-parse",
+      "--absolute-git-dir",
+    ]);
+    const dir = stdout.trim();
+    return code === 0 && dir.length > 0 ? dir : null;
+  }
+
+  /**
    * Run `git status --short` and return whether there are uncommitted changes.
    */
   async checkStatus(): Promise<GitStatus> {

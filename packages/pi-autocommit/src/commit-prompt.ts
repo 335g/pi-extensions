@@ -8,6 +8,8 @@ import {
   type CommitMessage,
   determineType,
   extractSubject,
+  formatFullMessage,
+  generateCommitMessage,
 } from "./commit-message.js";
 import { COMMIT_TYPES, type CommitType } from "./commit-types.js";
 import type { PiAutocommitConfig } from "./config.js";
@@ -364,6 +366,96 @@ export function extractAssistantContext(
 
 // ── Interface method 2: completeCommitGroups ───────────────
 
+/** The Conventional Commits types a model is allowed to emit. */
+const KNOWN_TYPES: ReadonlySet<string> = new Set(Object.keys(COMMIT_TYPES));
+
+/** One parsed subject line. */
+interface ParsedSubject {
+  type: string;
+  scope: string | null;
+  summary: string;
+}
+
+/** Split `type(scope)!: summary` into its parts; `null` when it is not one. */
+function parseSubject(subject: string): ParsedSubject | null {
+  const match = /^([A-Za-z]+)(?:\(([^)]*)\))?!?:\s*(.*)$/.exec(subject.trim());
+  if (!match) return null;
+  const scope = (match[2] ?? "").trim();
+  return {
+    type: match[1].toLowerCase(),
+    scope: scope.length > 0 ? scope : null,
+    summary: match[3].trim(),
+  };
+}
+
+/**
+ * A summary that carries no information: the empty string, the prompt's
+ * placeholder word, or a bare type name.
+ */
+function isPlaceholderSummary(summary: string): boolean {
+  const word = summary.trim().toLowerCase();
+  return word === "" || word === "description" || KNOWN_TYPES.has(word);
+}
+
+/** Type and summary derived from the changed paths alone. */
+function pathDerivedSubject(
+  paths: readonly string[],
+  config: PiAutocommitConfig,
+): { type: CommitType; summary: string } {
+  const entries: ParsedNameStatus[] = paths.map((path) => ({
+    status: "M",
+    path,
+  }));
+  const type = determineType(entries);
+  return { type, summary: extractSubject(type, entries, isJapanese(config)) };
+}
+
+/**
+ * Repair the subject line of a generated message.
+ *
+ * Two failures show up in real history. The model copies the prompt's
+ * placeholder literally (`type: description`, `type: feat: …`), and it invents
+ * a type that is not a Conventional Commit type (`type:`). Both are accepted by
+ * the scope injector, which sees a well-formed `word:` prefix, and end up in
+ * permanent history where only a human notices. The type is therefore repaired
+ * here: a valid `type:` that follows the placeholder is salvaged, otherwise the
+ * type comes from the changed paths.
+ */
+export function normaliseMessageSubject(
+  message: string,
+  paths: readonly string[],
+  config: PiAutocommitConfig,
+): string {
+  const lines = message.split("\n");
+  const rawSubject = (lines[0] ?? "").trim();
+  const parsed = parseSubject(rawSubject);
+
+  let type: string = parsed?.type ?? "";
+  let scope: string | null = parsed?.scope ?? null;
+  let summary = parsed?.summary ?? rawSubject;
+
+  if (!KNOWN_TYPES.has(type)) {
+    // `type: feat: subject` — the placeholder was copied and the real subject
+    // follows it.
+    const salvaged = parseSubject(summary);
+    if (salvaged && KNOWN_TYPES.has(salvaged.type)) {
+      type = salvaged.type;
+      scope = scope ?? salvaged.scope;
+      summary = salvaged.summary;
+    } else {
+      const derived = pathDerivedSubject(paths, config);
+      type = derived.type;
+      if (isPlaceholderSummary(summary)) {
+        summary = derived.summary;
+      }
+    }
+  }
+
+  const typePart = scope ? `${type}(${scope})` : type;
+  lines[0] = `${typePart}: ${summary}`.trimEnd();
+  return lines.join("\n");
+}
+
 /**
  * Parse an LLM response into commit groups.
  *
@@ -411,19 +503,21 @@ function buildGroupsSystemPrompt(config: PiAutocommitConfig): string {
   const scopeManaged = hasScopeMapping(config);
 
   const subjectFormat = scopeManaged
-    ? "Subject format: `type: brief summary` — do NOT add a scope; the scope is applied automatically from the changed paths."
-    : "Subject format: `type(scope): brief summary`";
+    ? "Subject format: `<type>: <summary>` — do NOT add a scope; the scope is applied automatically from the changed paths."
+    : "Subject format: `<type>(<scope>): <summary>` (the scope is optional)";
 
   const rules = [
     "You are reorganising checkpoint commits into logical Conventional Commits.",
     "",
     "Rules:",
     "- Split changes into coherent groups. Each group should represent one self-contained change.",
+    "- Code, its documentation and its tests belong in separate groups when they are separate concerns.",
     "- Order groups by dependency: foundational changes first, dependent changes later.",
     "- Every file must appear in exactly ONE group. No overlaps, no omissions.",
-    "- If the diff is too small to split meaningfully, output a single group.",
+    "- Output a single group only when the change set is one self-contained change.",
     "",
     subjectFormat,
+    `Replace \`<type>\` with one of: ${Object.keys(COMMIT_TYPES).join(", ")}. The literal word \`type\` is never a valid type.`,
     `Subject: ${subjectLangInstruction(config)}`,
     `Body: describe what changed and why. ${bodyLangInstruction(config)}`,
     "Footer: add `BREAKING CHANGE: ...` when there is a breaking change.",
@@ -432,12 +526,10 @@ function buildGroupsSystemPrompt(config: PiAutocommitConfig): string {
   rules.push(
     ...typeReferenceBlock(),
     "",
-    "Output format — repeat for each group:",
+    "Output format — repeat for each group, replacing the <placeholders>:",
     "",
     "=== COMMIT N ===",
-    scopeManaged
-      ? "type: description (no scope — it will be added automatically)"
-      : "type(scope): description",
+    "<type>: <one-line summary>",
     "",
     "Body paragraph(s).",
     "=== FILES ===",
@@ -452,12 +544,22 @@ function buildGroupsSystemPrompt(config: PiAutocommitConfig): string {
 }
 
 /** Build the commit-group-proposition user content. */
-function buildGroupsUserContent(diff: string, reasoning: string): string {
+function buildGroupsUserContent(
+  diff: string,
+  reasoning: string,
+  paths: readonly string[] = [],
+): string {
   const sections: string[] = [];
 
   if (reasoning) {
     sections.push("--- Agent reasoning ---");
     sections.push(reasoning);
+    sections.push("");
+  }
+
+  if (paths.length > 0) {
+    sections.push("--- Staged files (each one must appear in exactly one group) ---");
+    sections.push(paths.join("\n"));
     sections.push("");
   }
 

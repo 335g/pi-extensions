@@ -919,6 +919,14 @@ src/db/query.ts
       result.events.some((e) => e.type === "fallback"),
       true,
     );
+    // The collapse must say why, otherwise a batch that lost its split is
+    // indistinguishable from a batch that had nothing to split.
+    assert.ok(
+      result.events.some(
+        (e) => e.type === "fallback" && e.message.includes("split failed"),
+      ),
+      "expected the fallback event to carry the failure cause",
+    );
     assert.strictEqual(store.commits.length, 1);
     assert.ok(store.operations.includes("stageAll"));
   });

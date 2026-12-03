@@ -7,7 +7,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { AutocompleteItem } from "@earendil-works/pi-tui";
 import { GitCheckpointStore } from "./checkpoint-store.js";
-import type { PipelineEvent } from "./commit-events.js";
+import type { OrganizerResult, PipelineEvent } from "./commit-events.js";
 import { extractAssistantContext } from "./commit-prompt.js";
 import type { ReviewGroupsFn } from "./commit-prompt.js";
 import {
@@ -57,6 +57,7 @@ import {
 } from "./reorganiser-store.js";
 import { StatusIndicator } from "./status-indicator.js";
 import { detectTaskBoundary } from "./task-boundary.js";
+import { appendOrganiseTrace } from "./trace.js";
 
 /**
  * Dispatch pipeline events to the UI.
@@ -123,6 +124,30 @@ async function runWithOrganiseProgress<T>(
 }
 
 /**
+ * Show a reorganisation's events and leave a trace of it behind.
+ *
+ * The notifications are gone by the time the history is inspected, so every
+ * reorganisation also appends one line to `<gitdir>/pi-autocommit.log`: the
+ * counts, the outcome and every message that was shown.
+ */
+async function reportOrganiseResult(
+  ctx: ExtensionContext,
+  git: GitOperations,
+  config: PiAutocommitConfig,
+  statusIndicator: StatusIndicator,
+  result: OrganizerResult,
+): Promise<void> {
+  await handlePipelineEvents(ctx, statusIndicator, result.events);
+  const gitDir = await git.getGitDir();
+  if (!gitDir) return;
+  await appendOrganiseTrace(gitDir, {
+    mode: config.organiseMode,
+    session: ctx.sessionManager.getSessionId(),
+    result,
+  });
+}
+
+/**
  * Show the commit picker popup and reorganise the selected range.
  *
  * Used by `/autocommit-organise` and `agent_end`.
@@ -133,6 +158,7 @@ async function runWithOrganiseProgress<T>(
  */
 async function maybeRunInteractiveReorganise(
   ctx: ExtensionContext,
+  git: GitOperations,
   config: PiAutocommitConfig,
   event: AgentEndEvent,
   statusIndicator: StatusIndicator,
@@ -181,7 +207,7 @@ async function maybeRunInteractiveReorganise(
             review,
           ),
       );
-      await handlePipelineEvents(ctx, statusIndicator, result.events);
+      await reportOrganiseResult(ctx, git, config, statusIndicator, result);
     } else {
       ctx.ui.notify(
         "pi-autocommit: 整理をキャンセルしました。「/autocommit-organise」で後から整理できます",
@@ -194,7 +220,7 @@ async function maybeRunInteractiveReorganise(
       "⏳ Reorganising checkpoint commits...",
       () => reorganiseCheckpointsManual(ctx, config, reorganiserStore),
     );
-    await handlePipelineEvents(ctx, statusIndicator, result.events);
+    await reportOrganiseResult(ctx, git, config, statusIndicator, result);
   }
 }
 

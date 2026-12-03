@@ -30,7 +30,10 @@ Keys:
 | `Esc` | stash the space and return to the main editor (state is kept) |
 | `ctrl+d` | close and discard (asks first when there is anything to lose) |
 | `ctrl+n` | hand the exchange to the main session (see below) |
-| `ctrl+u`, `PageUp`, `PageDown`, `Up`/`Down` on an empty input | scroll the history |
+| `PageUp`, `PageDown`, `ctrl+f`, `ctrl+b` | scroll the history by one page |
+| `Up` / `Down` | scroll the history by one line (cursor movement while the input is multi-line) |
+| `ctrl+u` | scroll the history by five lines |
+| mouse wheel | scroll the history (fullscreen mode only) |
 
 These keys only apply while the btw panel has focus. The hand-off key is `ctrl+n` rather than the more obvious
 `ctrl+p` because **`ctrl+p` cycles the model** in pi's main editor; pressing it there expecting a hand-off would

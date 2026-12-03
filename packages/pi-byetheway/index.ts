@@ -34,6 +34,8 @@ import {
 	Key,
 	Markdown,
 	type TUI,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
 	matchesKey,
 	truncateToWidth,
 	visibleWidth,
@@ -186,7 +188,7 @@ const JA: Strings = {
 	title: "btw",
 	context: (count, model) => `文脈 ${count} 件 · ${model}`,
 	above: (lines) => `↑ ${lines} 行`,
-	chatKeys: "Enter 送信 · Shift+Enter 改行 · Esc 退避 · ctrl+n 本体へ送る · ctrl+d 終了",
+	chatKeys: "Enter 送信 · Shift+Enter 改行 · PgUp/PgDn・↑↓ スクロール · Esc 退避 · ctrl+n 本体へ送る · ctrl+d 終了",
 	promoteKeys: "Enter 整形 · Esc 戻る",
 	previewKeys: "Enter 本体のエディタへ · Esc 戻る · ctrl+r 整形し直す · 本文は編集できます",
 	closeConfirm: "この検討を破棄して閉じますか？",
@@ -231,7 +233,7 @@ const EN: Strings = {
 	title: "btw",
 	context: (count, model) => `${count} context messages · ${model}`,
 	above: (lines) => `↑ ${lines} lines`,
-	chatKeys: "Enter send · Shift+Enter newline · Esc stash · ctrl+n send to session · ctrl+d close",
+	chatKeys: "Enter send · Shift+Enter newline · PgUp/PgDn・↑↓ scroll · Esc stash · ctrl+n send to session · ctrl+d close",
 	promoteKeys: "Enter format · Esc back",
 	previewKeys: "Enter into the main editor · Esc back · ctrl+r reformat · the body is editable",
 	closeConfirm: "Discard this side conversation?",
@@ -568,17 +570,25 @@ class BtwComponent implements Component, Focusable {
 		this.requestRender();
 	}
 
-	/** Page keys and, with an empty input, arrows, scroll the history. */
+	/** Page keys always scroll the history; arrows do too while the draft fits on one line. */
 	private scrollHistory(data: string): boolean {
 		const page = Math.max(3, this.bodyHeight() - 2);
-		if (matchesKey(data, Key.pageUp)) return this.scrollBy(page);
-		if (matchesKey(data, Key.pageDown)) return this.scrollBy(-page);
+		if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.ctrl("b"))) return this.scrollBy(page);
+		if (matchesKey(data, Key.pageDown) || matchesKey(data, Key.ctrl("f"))) return this.scrollBy(-page);
 		if (matchesKey(data, Key.ctrl("u"))) return this.scrollBy(5);
-		if (this.mode === "chat" && this.chatEditor!.getText() === "") {
-			if (matchesKey(data, Key.up)) return this.scrollBy(1);
-			if (matchesKey(data, Key.down)) return this.scrollBy(-1);
-		}
+		// A multi-line draft needs the arrows for the cursor, a single-line draft has
+		// nothing to move up or down into, so they scroll the history instead.
+		if (this.activeEditor().getText().includes("\n")) return false;
+		if (matchesKey(data, Key.up)) return this.scrollBy(1);
+		if (matchesKey(data, Key.down)) return this.scrollBy(-1);
 		return false;
+	}
+
+	/** Wheel scrolls the history. Only the fullscreen renderer reports mouse events. */
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (event.type !== "wheel" || !event.wheelDelta) return undefined;
+		this.scrollBy(-event.wheelDelta);
+		return { handled: true };
 	}
 
 	private scrollBy(lines: number): boolean {

@@ -79,4 +79,27 @@ const stream = runtimeStream(registry) as unknown as () => number;
 if (stream() !== 42) throw new Error("runtimeStream dropped the runtime receiver");
 if (runtimeStream({}) !== undefined) throw new Error("runtimeStream must return undefined without a runtime");
 
+// Scrolling: arrows work mid-draft while the draft is one line, and the wheel scrolls too.
+const scroller = panel as unknown as {
+	scroll: number;
+	answer: string;
+	chatEditor: { setText(text: string): void };
+	handleInput(data: string): void;
+	handleMouse(event: unknown): { handled?: boolean } | undefined;
+};
+scroller.answer = Array.from({ length: 60 }, (_, i) => `line ${i}`).join("\n");
+scroller.chatEditor.setText("typing");
+scroller.handleInput("\x1b[A");
+if (scroller.scroll !== 1) throw new Error(`up did not scroll mid-draft: ${scroller.scroll}`);
+scroller.handleInput("\x1b[B");
+if (scroller.scroll !== 0) throw new Error(`down did not scroll back: ${scroller.scroll}`);
+scroller.chatEditor.setText("line one\nline two");
+scroller.handleInput("\x1b[A");
+if (scroller.scroll !== 0) throw new Error(`arrows must stay with the cursor on a multi-line draft: ${scroller.scroll}`);
+scroller.chatEditor.setText("");
+const wheel = { type: "wheel", button: "none", x: 0, y: 0, screenX: 0, screenY: 0, width: 80, height: 20, shift: false, alt: false, ctrl: false, wheelDelta: -3 };
+if (scroller.handleMouse(wheel)?.handled !== true) throw new Error("wheel is not handled");
+if (scroller.scroll !== 3) throw new Error(`wheel did not scroll: ${scroller.scroll}`);
+scroller.handleInput("\x06"); // ctrl+f
+if (scroller.scroll !== 0) throw new Error(`ctrl+f did not page down: ${scroller.scroll}`);
 console.log("pi-byetheway: ok");

@@ -4,10 +4,15 @@ import {
   type Model,
 } from "@earendil-works/pi-ai/compat";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { formatFullMessage, generateCommitMessage } from "./commit-message.js";
-import { COMMIT_TYPES } from "./commit-types.js";
+import {
+  type CommitMessage,
+  determineType,
+  extractSubject,
+} from "./commit-message.js";
+import { COMMIT_TYPES, type CommitType } from "./commit-types.js";
 import type { PiAutocommitConfig } from "./config.js";
-import { resolvedLanguageName } from "./config.js";
+import { isJapanese, resolvedLanguageName } from "./config.js";
+import type { ParsedNameStatus } from "./git-parser.js";
 import { parseNameStatus } from "./git-parser.js";
 import {
   hasScopeMapping,
@@ -101,6 +106,12 @@ export interface GroupsInput {
   diff: string;
   /** Assistant reasoning from the agent loop (build via {@link extractAssistantContext}). */
   reasoning: string;
+  /**
+   * Staged paths, when the caller knows them. Sent as an explicit list so the
+   * model can satisfy "every file in exactly one group" instead of inferring
+   * coverage from a diff it may only partly see.
+   */
+  paths?: readonly string[];
 }
 
 /** One logical commit produced by the reorganiser. */

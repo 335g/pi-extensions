@@ -185,3 +185,32 @@ void describe("injectScopeIntoMessage", () => {
     assert.strictEqual(injectScopeIntoMessage(msg, ["a.ts"], cfg), msg);
   });
 });
+
+// ── mapping: a key without a wildcard is a directory prefix ──
+
+void describe("resolveScope with bare directory keys", () => {
+  void it("matches the subtree of a key that has no wildcard", () => {
+    const cfg = config({ "packages/app": "app" });
+    assert.strictEqual(
+      resolveScope(["packages/app/src/a.ts", "packages/app/index.ts"], cfg),
+      "app",
+    );
+  });
+
+  void it("does not match a sibling directory sharing the prefix", () => {
+    // packages/app-tools is not below packages/app.
+    const cfg = config({ "packages/app": "app" });
+    assert.strictEqual(
+      resolveScope(["packages/app-tools/src/a.ts"], cfg),
+      "packages",
+    );
+  });
+
+  void it("still prefers the more specific glob", () => {
+    const cfg = config({ "packages/app": "app", "packages/app/test/**": "test" });
+    assert.strictEqual(
+      resolveScope(["packages/app/test/a.test.ts"], cfg),
+      "test",
+    );
+  });
+});

@@ -44,6 +44,10 @@ While a question is in flight the answer streams in, and the question you sent i
 A failed question is put back into the input so you do not retype it, and the reason
 (provider error, empty answer, interrupted) is shown in the body above the input, not only in the footer.
 
+While the newest line is in view, the panel follows the end as tokens arrive. Once you scroll back, the top line
+stays put and the new lines grow below it, so reading back is not interrupted; scrolling down to the end resumes
+the follow.
+
 ## Handing the exchange to the session (`ctrl+n`)
 
 The point of the space is that nothing leaks into the main session by accident, so the hand-off is explicit:

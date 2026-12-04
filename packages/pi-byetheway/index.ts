@@ -42,7 +42,7 @@ import {
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
-import { assistantTurn, hasAnswer, OWN_NOTE, sanitize, transcriptOf, userTurn, type Turn } from "./messages.ts";
+import { assistantTurn, hasAnswer, OWN_NOTE, pinScroll, sanitize, transcriptOf, userTurn, type Turn } from "./messages.ts";
 
 /**
  * The panel shares the screen with the session transcript it sits on top of: it
@@ -325,6 +325,8 @@ class BtwComponent implements Component, Focusable {
 	private error?: string;
 	private status?: string;
 	private scroll = 0;
+	/** 直前に描いた先頭行。上に戻って読んでいる間これを保つ。 */
+	private anchor?: number;
 	private full = false;
 	private confirmingClose = false;
 	private abort?: AbortController;
@@ -624,6 +626,8 @@ class BtwComponent implements Component, Focusable {
 		const next = Math.min(max, Math.max(0, this.scroll + lines));
 		if (next === this.scroll) return false;
 		this.scroll = next;
+		// 先頭行は次の描画で決め直す。
+		this.anchor = undefined;
 		this.requestRender();
 		return true;
 	}
@@ -725,9 +729,10 @@ class BtwComponent implements Component, Focusable {
 		const noticeLines = notice ? wrapTextWithAnsi(notice, this.contentWidth()) : [];
 		const historyHeight = Math.max(1, bodyHeight - noticeLines.length);
 
-		const maxScroll = Math.max(0, history.length - historyHeight);
-		if (this.scroll > maxScroll) this.scroll = maxScroll;
-		const start = Math.max(0, history.length - historyHeight - this.scroll);
+		const pin = pinScroll(history.length, historyHeight, this.scroll, this.anchor);
+		this.scroll = pin.scroll;
+		this.anchor = pin.start;
+		const start = pin.start;
 
 		const lines: string[] = [
 			this.rule(inner, "╭", "╮"),

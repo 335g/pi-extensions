@@ -86,6 +86,23 @@ export function userTurn(text: string): UserMessage {
 /** The marker `formatPrompt` keys on to keep the user's own words the spine. */
 export const OWN_NOTE = "（AIの回答なし・ユーザ本人の見解）";
 
+/**
+ * 末尾追従と「読んでいる場所の固定」を決める。
+ * scroll は末尾からの行数で、0 なら最新行を見ている。上に戻っている間に
+ * 新しい行が増えても、先頭行（anchor）を保つように scroll を増やす。
+ */
+export function pinScroll(
+	total: number,
+	height: number,
+	scroll: number,
+	anchor: number | undefined,
+): { scroll: number; start: number } {
+	const max = Math.max(0, total - height);
+	const next =
+		scroll > 0 && anchor !== undefined ? Math.min(max, Math.max(0, total - height - anchor)) : Math.min(scroll, max);
+	return { scroll: next, start: Math.max(0, total - height - next) };
+}
+
 export function transcriptOf(turns: Turn[]): string {
 	return turns
 		.map((turn, index) =>
@@ -171,6 +188,23 @@ export function demo(): void {
 	if (transcriptOf([{ question: "q", answer: "a" }]) !== "Q1: q\nA1: a") throw new Error("bad transcript");
 	// A turn the user wrote themselves has no reply and must be marked as theirs.
 	if (transcriptOf([{ question: "q", answer: "" }]) !== `Q1: q\nA1:${OWN_NOTE}`) throw new Error("bad own-note transcript");
+
+	// Following the tail: scroll 0 keeps the newest line at the bottom.
+	if (JSON.stringify(pinScroll(100, 20, 0, 80)) !== JSON.stringify({ scroll: 0, start: 80 })) {
+		throw new Error("scroll 0 must follow the end");
+	}
+	// Reading back: 10 lines grew below while the top line stays at 75.
+	if (JSON.stringify(pinScroll(110, 20, 5, 75)) !== JSON.stringify({ scroll: 15, start: 75 })) {
+		throw new Error("a pinned view must keep its top line");
+	}
+	// Reading back at the very top stays at the top.
+	if (JSON.stringify(pinScroll(30, 24, 5, 0)) !== JSON.stringify({ scroll: 6, start: 0 })) {
+		throw new Error("a pinned view must not drift past the clamp");
+	}
+	// Content shorter than the window cannot scroll.
+	if (JSON.stringify(pinScroll(10, 24, 3, 0)) !== JSON.stringify({ scroll: 0, start: 0 })) {
+		throw new Error("short content must not scroll");
+	}
 
 	if (!hasAnswer("ふつうの回答")) throw new Error("prose must count as an answer");
 	if (hasAnswer("   ")) throw new Error("blank must not count as an answer");

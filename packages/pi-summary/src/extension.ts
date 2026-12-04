@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { DynamicBorder, copyToClipboard } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import {
 	MODE_KEYS,
 	MODE_TRANSITIONS,
@@ -59,6 +59,8 @@ const SHOW_LABELS: Record<ShowKind, string> = { text: "本文", summary: "要約
 
 const MODE_LABELS: Record<Mode, string> = { rallies: "会話", min: "全体要約", handoff: "引き継ぎ" };
 const MODE_KEYS_FOR: Record<Mode, string> = { rallies: "s", min: "m", handoff: "s" };
+/** ホイール 1 ノッチで送る行数。カードが大きいので 1 行では遅い。 */
+const WHEEL_LINES = 3;
 
 /**
  * エディタ領域に差し込む下部パネル（overlay にしない）。
@@ -298,6 +300,19 @@ class SummaryPanel {
 			return this.done({ kind: "toggle" });
 		}
 		if (data === "?") return this.toggleHelp();
+		// 行送りは他のキー割り当てに先に見る。1 行は矢印と j/k、1 画面はページキーと ctrl+f / ctrl+b。
+		const page = this.winRows || this.visibleRows();
+		const step =
+			matchesKey(data, "down") || matchesKey(data, "j")
+				? 1
+				: matchesKey(data, "up") || matchesKey(data, "k")
+					? -1
+					: matchesKey(data, "pagedown") || matchesKey(data, "ctrl+f")
+						? page
+						: matchesKey(data, "pageup") || matchesKey(data, "ctrl+b")
+							? -page
+							: 0;
+		if (step) return this.scrollBy(step);
 		for (const [key, kind] of Object.entries(SHOW_KEYS)) {
 			if (matchesKey(data, key)) return this.toggle(kind);
 		}
@@ -348,24 +363,24 @@ class SummaryPanel {
 			});
 			return this.tui.requestRender();
 		}
-		const rows = this.winRows || this.visibleRows();
+	}
+
+	/** 本文を delta 行送る。選択は窓の先頭行の会話に付き直す。 */
+	private scrollBy(delta: number): void {
 		if (this.ranges.length === 0) return;
-		const scroll =
-			matchesKey(data, "down") || matchesKey(data, "j")
-				? 1
-				: matchesKey(data, "up") || matchesKey(data, "k")
-					? -1
-					: matchesKey(data, "pagedown") || matchesKey(data, "ctrl+f")
-						? rows
-						: matchesKey(data, "pageup") || matchesKey(data, "ctrl+b")
-							? -rows
-							: 0;
-		if (!scroll) return;
-		this.offset = lineScroll(this.offset, rows, this.bodyLines.length, scroll);
-		// 選択は画面の先頭の会話に合わせる。c / l / t は常に見えている会話に効く。
+		const rows = this.winRows || this.visibleRows();
+		this.offset = lineScroll(this.offset, rows, this.bodyLines.length, delta);
+		// 選択は常に見えている会話に合わせる。c / l / t はその会話に効く。
 		this.selected = cardAt(this.ranges, this.offset);
 		this.note = "";
-		return this.tui.requestRender();
+		this.tui.requestRender();
+	}
+
+	/** ホイールで本文を送る。wheelDelta は下方向が正。 */
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (event.type !== "wheel" || !event.wheelDelta || this.phase !== "ready") return undefined;
+		this.scrollBy(event.wheelDelta * WHEEL_LINES);
+		return { handled: true };
 	}
 
 	/** 選択コメント（all なら未要約の全コメント）の要約をバックグラウンドで開始する。 */

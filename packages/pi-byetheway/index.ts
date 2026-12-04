@@ -42,7 +42,7 @@ import {
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
-import { assistantTurn, hasAnswer, sanitize, transcriptOf, userTurn, type Turn } from "./messages.ts";
+import { assistantTurn, hasAnswer, OWN_NOTE, sanitize, transcriptOf, userTurn, type Turn } from "./messages.ts";
 
 /**
  * The panel shares the screen with the session transcript it sits on top of: it
@@ -176,9 +176,11 @@ interface Strings {
 	aborted: string;
 	emptyAnswer: string;
 	noModel: string;
+	zoom(full: boolean): string;
 	requiresTui: string;
 	peeked: string;
 	placed: string;
+	ownNote: string;
 	defaultInstruction: string;
 	systemSuffix: string;
 	formatPrompt(transcript: string, instruction: string): string;
@@ -204,7 +206,9 @@ const JA: Strings = {
 	requiresTui: "btw は対話モードでのみ使えます",
 	peeked: "btw を退避しました。/btw で再開します",
 	placed: "本体のエディタに置きました。Enter で送信します",
+	ownNote: "自分の見解",
 	defaultInstruction: "結論と根拠、未解決点",
+	zoom: (full) => (full ? "ctrl+e 下半分" : "ctrl+e 全画面"),
 	systemSuffix: `# btw モード
 あなたは本体セッションの記録を読める補助の対話相手であり、実行主体ではない。
 - ツールは使えない。ファイルを読む、コマンドを実行する、変更を加えることはできない
@@ -226,6 +230,7 @@ ${transcript}
 - 出力は送信される本文だけ。前置き・見出し・コードフェンス・「以下が〜」などの導入・感想は書かない
 - 一人称で書く。読み手は「ユーザがこう判断した」として読む
 - 別のAIの提案や反論は帰属を残す（「別案として〜」「〜という指摘もあった」）
+- 「${OWN_NOTE}」と付いた行は、ユーザが自分の言葉で書いた結論。これを骨格にし、AIの回答は根拠や別案として従える。両者が食い違うときはユーザの見解を採る
 - 結論・根拠・未解決点を短く。冗長な前置きは削る`,
 };
 
@@ -249,7 +254,9 @@ const EN: Strings = {
 	requiresTui: "btw is only available in interactive mode",
 	peeked: "btw stashed. /btw resumes it",
 	placed: "Placed in the main editor; Enter sends it",
+	ownNote: "your own view",
 	defaultInstruction: "the conclusion, the evidence, and what is still open",
+	zoom: (full) => (full ? "ctrl+e half height" : "ctrl+e full height"),
 	systemSuffix: `# btw mode
 You are a side conversation partner that can read the main session's record. You are not the one acting.
 - You have no tools. You cannot read files, run commands, or change anything
@@ -271,6 +278,7 @@ Rules:
 - Output only the message body. No preamble, heading, code fence, "here is a summary", or commentary
 - Write in the first person; the reader treats it as the user's own judgement
 - Keep attribution for the other AI's proposals and objections ("an alternative was ...", "it was pointed out that ...")
+- A line marked "${OWN_NOTE}" is the user's own conclusion in their own words: build the message on it, and let the AI's replies serve as evidence or alternatives. When they disagree, keep the user's view
 - Be short: conclusion, evidence, open questions`,
 };
 
@@ -317,6 +325,7 @@ class BtwComponent implements Component, Focusable {
 	private error?: string;
 	private status?: string;
 	private scroll = 0;
+	private full = false;
 	private confirmingClose = false;
 	private abort?: AbortController;
 	private focusedState = false;
@@ -418,7 +427,9 @@ class BtwComponent implements Component, Focusable {
 
 		const abort = new AbortController();
 		this.abort = abort;
-		const history: Message[] = this.turns.flatMap((turn) => [userTurn(turn.question), assistantTurn(turn.answer)]);
+		const history: Message[] = sanitize(
+			this.turns.flatMap((turn) => (turn.answer ? [userTurn(turn.question), assistantTurn(turn.answer)] : [userTurn(turn.question)])),
+		);
 		const result = await ask(this.host, [...this.host.context, ...history, userTurn(question)], abort.signal, (delta) => {
 			this.answer += delta;
 			this.requestRender();
@@ -540,7 +551,24 @@ class BtwComponent implements Component, Focusable {
 		// ctrl+p would collide with pi's model cycling in the main editor; ctrl+n is
 		// unbound there, so a stray press has no effect.
 		if (matchesKey(data, Key.ctrl("n"))) {
-			if (this.mode === "chat" && !this.isBusy()) this.startPromote();
+			if (this.mode === "chat" && !this.isBusy()) {
+				// Whatever is in the draft is the user's own conclusion, not a question:
+				// keep it for the summary instead of sending it to the side model.
+				const draft = this.chatEditor!.getText().trim();
+				if (draft) {
+					this.turns.push({ question: draft, answer: "" });
+					this.draft = "";
+					this.chatEditor!.setText("");
+					this.invalidate();
+				}
+				this.startPromote();
+			}
+			return;
+		}
+
+		if (matchesKey(data, Key.ctrl("e"))) {
+			this.full = !this.full;
+			this.requestRender();
 			return;
 		}
 
@@ -633,7 +661,11 @@ class BtwComponent implements Component, Focusable {
 	}
 
 	private height(): number {
-		return Math.max(12, Math.floor(this.tui.terminal.rows * PANEL_HEIGHT_RATIO));
+		const rows = this.tui.terminal.rows;
+		// Fullscreen leaves one row for the chat above and room for the app's own
+		// status and footer lines: the dock slices the bottom of whatever we return.
+		if (this.full) return Math.max(12, rows - 5);
+		return Math.max(12, Math.floor(rows * PANEL_HEIGHT_RATIO));
 	}
 
 	private completedLines(width: number): string[] {
@@ -642,8 +674,8 @@ class BtwComponent implements Component, Focusable {
 		const lines: string[] = [];
 		for (const turn of this.turns) {
 			if (lines.length > 0) lines.push("");
-			lines.push(...this.questionLines(width, turn.question));
-			lines.push(...this.markdownLines(turn.answer, width));
+			lines.push(...this.questionLines(width, turn.question, !turn.answer));
+			if (turn.answer) lines.push(...this.markdownLines(turn.answer, width));
 		}
 		this.completedCache = { width, count: this.turns.length, lines };
 		return lines;
@@ -653,7 +685,7 @@ class BtwComponent implements Component, Focusable {
 		const lines = [...this.completedLines(width)];
 		if (this.asking) {
 			if (lines.length > 0) lines.push("");
-			lines.push(...this.questionLines(width, this.asking));
+			lines.push(...this.questionLines(width, this.asking, false));
 		}
 		if (this.answer) {
 			lines.push(...this.markdownLines(this.answer, width));
@@ -666,8 +698,9 @@ class BtwComponent implements Component, Focusable {
 		return lines;
 	}
 
-	private questionLines(width: number, question: string): string[] {
-		return wrapTextWithAnsi(this.theme.bold(this.theme.fg("accent", `> ${question}`)), width);
+	private questionLines(width: number, question: string, own: boolean): string[] {
+		const label = own ? `${question}  ${this.t.ownNote}` : question;
+		return wrapTextWithAnsi(this.theme.bold(this.theme.fg("accent", `> ${label}`)), width);
 	}
 
 	private markdownLines(text: string, width: number): string[] {
@@ -751,7 +784,7 @@ class BtwComponent implements Component, Focusable {
 			return truncateToWidth(`${this.theme.fg("error", this.t.closeConfirm)}  ${this.theme.fg("dim", this.t.closeKeys)}`, width);
 		}
 		const keys = this.mode === "chat" ? this.t.chatKeys : this.mode === "promote" ? this.t.promoteKeys : this.t.previewKeys;
-		return truncateToWidth(this.theme.fg("dim", keys), width);
+		return truncateToWidth(this.theme.fg("dim", `${keys} · ${this.t.zoom(this.full)}`), width);
 	}
 
 	private pad(line: string, width: number): string {

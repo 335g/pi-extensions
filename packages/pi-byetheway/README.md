@@ -29,7 +29,8 @@ Keys:
 | `Shift+Enter` | newline |
 | `Esc` | stash the space and return to the main editor (state is kept) |
 | `ctrl+d` | close and discard (asks first when there is anything to lose) |
-| `ctrl+n` | hand the exchange to the main session (see below) |
+| `ctrl+n` | hand the exchange to the main session (see below); text in the input becomes your own view |
+| `ctrl+e` | toggle between full screen and the bottom half |
 | `PageUp`, `PageDown`, `ctrl+f`, `ctrl+b` | scroll the history by one page |
 | `Up` / `Down` | scroll the history by one line (cursor movement while the input is multi-line) |
 | `ctrl+u` | scroll the history by five lines |
@@ -47,6 +48,9 @@ A failed question is put back into the input so you do not retype it, and the re
 
 The point of the space is that nothing leaks into the main session by accident, so the hand-off is explicit:
 
+1. To add your own conclusion after a reply, type it in the input and press `ctrl+n` instead of `Enter`. It is not
+   sent to the side model but recorded as your own view (labelled `your own view` in the history), and the rewrite
+   builds on it while the AI's replies become evidence or alternatives. Where they disagree, your view wins.
 1. `ctrl+n` asks for a focus.
 2. `1`-`4` insert a preset (`Conclusion and evidence`, `Decision and reason`, `Open questions`, `Rejected options`).
    You can edit the text or type any other focus instead. Empty means the default focus.
@@ -57,7 +61,7 @@ The point of the space is that nothing leaks into the main session by accident, 
 
 `5` skips the rewrite and previews the raw transcript, which is the escape hatch for when the rewrite misses.
 The rewrite prompt says: write in the first person, keep attribution for the other side's proposals
-("an alternative was ..."), and output only the message body. Attribution matters — without it the main agent
+("an alternative was ..."), build on your own view, and output only the message body. Attribution matters — without it the main agent
 reads someone else's suggestion as your own decision.
 
 ## What is and is not sent

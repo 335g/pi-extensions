@@ -10,6 +10,7 @@
 
 import type { AssistantMessage, Message, UserMessage } from "@earendil-works/pi-ai";
 
+/** An empty `answer` means the user wrote it themselves and no reply followed. */
 export type Turn = { question: string; answer: string };
 
 /**
@@ -82,8 +83,17 @@ export function userTurn(text: string): UserMessage {
 	return { role: "user", content: [{ type: "text", text }], timestamp: Date.now() };
 }
 
+/** The marker `formatPrompt` keys on to keep the user's own words the spine. */
+export const OWN_NOTE = "（AIの回答なし・ユーザ本人の見解）";
+
 export function transcriptOf(turns: Turn[]): string {
-	return turns.map((turn, index) => `Q${index + 1}: ${turn.question}\nA${index + 1}: ${turn.answer}`).join("\n\n");
+	return turns
+		.map((turn, index) =>
+			turn.answer
+				? `Q${index + 1}: ${turn.question}\nA${index + 1}: ${turn.answer}`
+				: `Q${index + 1}: ${turn.question}\nA${index + 1}:${OWN_NOTE}`,
+		)
+		.join("\n\n");
 }
 
 /**
@@ -159,6 +169,8 @@ export function demo(): void {
 		throw new Error("a turn with no readable text must be dropped");
 	}
 	if (transcriptOf([{ question: "q", answer: "a" }]) !== "Q1: q\nA1: a") throw new Error("bad transcript");
+	// A turn the user wrote themselves has no reply and must be marked as theirs.
+	if (transcriptOf([{ question: "q", answer: "" }]) !== `Q1: q\nA1:${OWN_NOTE}`) throw new Error("bad own-note transcript");
 
 	if (!hasAnswer("ふつうの回答")) throw new Error("prose must count as an answer");
 	if (hasAnswer("   ")) throw new Error("blank must not count as an answer");

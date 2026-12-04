@@ -702,9 +702,14 @@ class BtwComponent implements Component, Focusable {
 		return lines;
 	}
 
+	/** ユーザーの発話は本体セッションと同じ配色で塗る（`>` の記号より読みやすい）。 */
 	private questionLines(width: number, question: string, own: boolean): string[] {
-		const label = own ? `${question}  ${this.t.ownNote}` : question;
-		return wrapTextWithAnsi(this.theme.bold(this.theme.fg("accent", `> ${label}`)), width);
+		const label = own ? `${question}  \n*${this.t.ownNote}*` : question;
+		// 本文は枠の内側で 2 桁分下がって描くので、その分だけ広く塗る。
+		return new Markdown(label, 1, 1, getMarkdownTheme(), {
+			color: (text) => this.theme.fg("userMessageText", text),
+			bgColor: (text) => this.theme.bg("userMessageBg", text),
+		}).render(width + 2);
 	}
 
 	private markdownLines(text: string, width: number): string[] {

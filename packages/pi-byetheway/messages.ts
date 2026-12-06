@@ -122,6 +122,49 @@ export function hasAnswer(text: string): boolean {
 	return trimmed.length > 0 && !/^\[[a-z_][a-z0-9_-]{0,30}( の出力)?\]$/.test(trimmed);
 }
 
+/**
+ * btw offers no tools, so a tool call the model writes anyway can never run: it
+ * is noise, and the panel showing one reads as "it is about to use a tool". Drop
+ * the known wrappers (XML-ish blocks, and a line that is only a marker).
+ */
+export function stripToolCalls(text: string): string {
+	return text
+		.replace(/<((?:antml:)?(?:tool_calls?|function_calls?|tool_use|invoke))\b[\s\S]*?<\/\1>/gi, "")
+		.replace(/^[ \t]*\[[a-z_][a-z0-9_-]{0,30}( の出力)?\][ \t]*\n?/gm, "")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+}
+
+/**
+ * The session prompt advertises the main session's tools, and the model reads
+ * that list and writes calls btw can never run. Empty the list, keep the rest
+ * (guidelines, docs paths, project context).
+ */
+/** What btw asks the model to be; the main session's prompt asks it to be a coding agent. */
+const SIDE_IDENTITY =
+	"You are the user's thinking partner inside pi. The user is working with another agent in a main session; " +
+	"your job is to help them sort out the thought and decide what to hand to that agent. You never act yourself.";
+
+/**
+ * The main session's system prompt, rewritten for a side conversation: the agent
+ * identity is replaced, the tool list is emptied (the model reads it and writes
+ * calls btw can never run), and pi's own documentation pointers are dropped so
+ * the answer stays about the user's work. Everything else (guidelines, project
+ * context, cwd) is kept: that is what makes the side answer aware of the project.
+ * Each rule is a no-op on a prompt that does not have the section.
+ */
+export function sideSystemPrompt(systemPrompt: string): string {
+	return systemPrompt
+		.replace(/^You are an expert coding assistant[^\n]*/m, SIDE_IDENTITY)
+		.replace(/(^Available tools:\n)[\s\S]*?(?=^Guidelines:)/m, "$1(none)\n\n")
+		.replace(/^Pi documentation \(read only[\s\S]*?TUI API details\)\n?/m, "")
+		// Guidelines that only make sense when the tools exist would tell a tool-less
+		// side conversation to go and list files.
+		.replace(/^- (?:Use (?:bash|PowerShell|grep|find|ls)[^\n]*|Show file paths clearly when working with files)\n/gm, "")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+}
+
 // ---------------------------------------------------------------- self-check
 
 export function demo(): void {
@@ -214,4 +257,51 @@ export function demo(): void {
 	for (const prose of ["[重要] ここが問題です", "[bash] と思われる"]) {
 		if (!hasAnswer(prose)) throw new Error(`${prose} must count as an answer`);
 	}
+
+	// A tool call written as text never runs, so it must not reach the panel.
+	for (const wrapper of ["tool_call", "function_calls", "antml:invoke"]) {
+		const block = `<${wrapper}>{"name":"read"}</${wrapper}>`;
+		const stripped = stripToolCalls(`まず調べます。\n\n${block}\n\n以上です。`);
+		if (stripped !== "まず調べます。\n\n以上です。") throw new Error(`<${wrapper}> survived: ${JSON.stringify(stripped)}`);
+		if (hasAnswer(stripToolCalls(block))) throw new Error(`<${wrapper}> alone must not count as an answer`);
+	}
+	if (stripToolCalls("調べます\n[bash]\n{}\n") !== "調べます\n{}") throw new Error("a bare tool marker line survived");
+	if (stripToolCalls("[重要] これは本文") !== "[重要] これは本文") throw new Error("a bracketed heading must survive");
+
+	// The tool list is what invites the call in the first place.
+	const prompt = "intro\n\nAvailable tools:\n- read: read a file\n- bash: run a command\n\nGuidelines:\n- Be concise\n";
+	const narrowed = sideSystemPrompt(prompt);
+	if (narrowed !== "intro\n\nAvailable tools:\n(none)\n\nGuidelines:\n- Be concise") {
+		throw new Error(`the tool list survived: ${JSON.stringify(narrowed)}`);
+	}
+	// The agent identity and pi's docs pointers belong to the main session, not here.
+	const piPrompt = [
+		"You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files.",
+		"",
+		"Available tools:",
+		"- read: read a file",
+		"",
+		"Guidelines:",
+		"- Use bash for file operations like ls, rg, find",
+		"- Be concise",
+		"",
+		"Pi documentation (read only when the user asks about pi itself, its SDK, extensions):",
+		"- Main documentation: /readme.md",
+		"- Always read pi .md files completely and follow links to related docs (e.g., tui.md for TUI API details)",
+		"",
+		"Current working directory: /w",
+	].join("\n");
+	const side = sideSystemPrompt(piPrompt);
+	for (const gone of [
+		"expert coding assistant",
+		"- read: read a file",
+		"Pi documentation",
+		"Use bash for file operations",
+	]) {
+		if (side.includes(gone)) throw new Error(`${gone} survived in the side prompt`);
+	}
+	if (!side.includes("thinking partner")) throw new Error("the side identity was not installed");
+	if (!side.endsWith("Current working directory: /w")) throw new Error(`unexpected tail: ${side.slice(-40)}`);
+	// A prompt without the sections (a custom system prompt) must pass through.
+	if (sideSystemPrompt("custom") !== "custom") throw new Error("sideSystemPrompt rewrote an unrelated prompt");
 }

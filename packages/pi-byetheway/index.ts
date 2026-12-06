@@ -7,6 +7,11 @@
  * exchange into one message and hands that message to the main session.
  */
 
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type {
 	Api,
 	AssistantMessage,
@@ -42,7 +47,18 @@ import {
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
-import { assistantTurn, hasAnswer, OWN_NOTE, pinScroll, sanitize, transcriptOf, userTurn, type Turn } from "./messages.ts";
+import {
+	assistantTurn,
+	hasAnswer,
+	OWN_NOTE,
+	pinScroll,
+	sanitize,
+	sideSystemPrompt,
+	stripToolCalls,
+	transcriptOf,
+	userTurn,
+	type Turn,
+} from "./messages.ts";
 
 /**
  * The panel shares the screen with the session transcript it sits on top of: it
@@ -157,6 +173,37 @@ function describe(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
+// ---------------------------------------------------------------- external editor
+
+/**
+ * Opens the text in `$VISUAL`/`$EDITOR` and returns what was saved, the way git
+ * composes a commit message. `undefined` means the editor exited non-zero (abort)
+ * or could not be started, in which case the caller keeps the text it had.
+ */
+export async function editExternally(text: string): Promise<string | undefined> {
+	const directory = mkdtempSync(join(tmpdir(), "btw-editor-"));
+	const file = join(directory, "suggestion.md");
+	try {
+		writeFileSync(file, text, "utf-8");
+		const command = process.env.VISUAL || process.env.EDITOR || (process.platform === "win32" ? "notepad" : "nano");
+		// Same split as pi's own external editor: the command takes no quoted arguments.
+		const [editor, ...args] = command.split(" ");
+		const code = await new Promise<number | null>((resolve) => {
+			const child = spawn(editor!, [...args, file], { stdio: "inherit", shell: process.platform === "win32" });
+			child.on("error", () => resolve(null));
+			child.on("close", (exit) => resolve(exit));
+		});
+		if (code !== 0) return undefined;
+		return readFileSync(file, "utf-8").replace(/\n$/, "");
+	} finally {
+		try {
+			rmSync(directory, { recursive: true, force: true });
+		} catch {
+			// Cleanup is best effort.
+		}
+	}
+}
+
 // ---------------------------------------------------------------- strings
 
 interface Strings {
@@ -169,6 +216,7 @@ interface Strings {
 	closeConfirm: string;
 	closeKeys: string;
 	thinking: string;
+	formatting: string;
 	promoteHint: string;
 	presets: string[];
 	presetHints: string[];
@@ -192,10 +240,11 @@ const JA: Strings = {
 	above: (lines) => `↑ ${lines} 行`,
 	chatKeys: "Enter 送信 · Shift+Enter 改行 · PgUp/PgDn・↑↓ スクロール · Esc 退避 · ctrl+n 本体へ送る · ctrl+d 終了",
 	promoteKeys: "Enter 整形 · Esc 戻る",
-	previewKeys: "Enter 本体のエディタへ · Esc 戻る · ctrl+r 整形し直す · 本文は編集できます",
+	previewKeys: "Enter 本体のエディタへ · ctrl+g $EDITOR で書く · Esc 戻る · ctrl+r 整形し直す",
 	closeConfirm: "この検討を破棄して閉じますか？",
 	closeKeys: "Enter/y 破棄 · Esc/n 続ける",
 	thinking: "考えています…",
+	formatting: "まとめています…",
 	promoteHint: "観点を選ぶか入力（空なら既定の観点）",
 	presets: ["結論と根拠", "決定と理由", "未解決の問い", "却下した案"],
 	presetHints: ["「何がわかったか」＋根拠", "「何をするか」＋理由", "開いたままの問い", "検討して捨てた案"],
@@ -210,12 +259,20 @@ const JA: Strings = {
 	defaultInstruction: "結論と根拠、未解決点",
 	zoom: (full) => (full ? "ctrl+e 下半分" : "ctrl+e 全画面"),
 	systemSuffix: `# btw モード
-あなたは本体セッションの記録を読める補助の対話相手であり、実行主体ではない。
+あなたは本体セッションの記録を読める、思考の壁打ち相手であり、実行主体ではない。
 - ツールは使えない。ファイルを読む、コマンドを実行する、変更を加えることはできない
 - 渡される記録は文脈であり、あなたが実行したことではない
 - 「実行します」「確認します」と宣言せず、記録だけで答えられないことは答えられないと短く述べる
-- ツール呼び出しの形式（[bash] のような行）だけを返さない。必ず文章で答える
-- 相手が使っている言語で答える`,
+- ツール呼び出しの形式（[bash] のような行、<tool_call>、<function_calls> など）を一切書かない。常に文章で答える
+- 相手が使っている言語で答える
+
+このスペースの目的は、ユーザが考えを整理し、本体セッションに渡す1つのメッセージを決めることにある。
+- 既定は3〜6行。長い説明は求められたときだけ
+- 実装手順・コード・ファイルパス・コマンドを並べない。判断材料だけ出す
+- 争点は1つに絞る。選択肢は2〜3個、それぞれ1行でトレードオフを付ける
+- 記録に無いことは「記録からは不明」と短く言う
+- 安易に同意しない。前提が怪しければ、問い返しを1つだけ返す
+- 話がまとまったら「本体に渡すなら: 〜」と1文で言い切る`,
 	formatPrompt: (transcript, instruction) => `以下は、ある開発セッションの途中で、ユーザと別のAIが交わした検討です。
 
 <検討>
@@ -240,10 +297,11 @@ const EN: Strings = {
 	above: (lines) => `↑ ${lines} lines`,
 	chatKeys: "Enter send · Shift+Enter newline · PgUp/PgDn・↑↓ scroll · Esc stash · ctrl+n send to session · ctrl+d close",
 	promoteKeys: "Enter format · Esc back",
-	previewKeys: "Enter into the main editor · Esc back · ctrl+r reformat · the body is editable",
+	previewKeys: "Enter into the main editor · ctrl+g write it in $EDITOR · Esc back · ctrl+r reformat",
 	closeConfirm: "Discard this side conversation?",
 	closeKeys: "Enter/y discard · Esc/n keep",
 	thinking: "Thinking...",
+	formatting: "Writing the summary...",
 	promoteHint: "Pick a focus or type one (empty = the default focus)",
 	presets: ["Conclusion and evidence", "Decision and reason", "Open questions", "Rejected options"],
 	presetHints: ["what was learned + the evidence", "what to do + the reason", "what is still open", "options considered and dropped"],
@@ -258,12 +316,20 @@ const EN: Strings = {
 	defaultInstruction: "the conclusion, the evidence, and what is still open",
 	zoom: (full) => (full ? "ctrl+e half height" : "ctrl+e full height"),
 	systemSuffix: `# btw mode
-You are a side conversation partner that can read the main session's record. You are not the one acting.
+You are the user's thinking partner: you can read the main session's record, and you are not the one acting.
 - You have no tools. You cannot read files, run commands, or change anything
 - The record below is context, not something you did
 - Never announce "I will run/check ..."; if the record alone cannot answer, say so briefly
-- Never answer with a tool-call form alone (such as a line containing only [bash]); always answer in prose
-- Answer in the language the user is writing`,
+- Never write tool-call syntax ([bash]-style lines, <tool_call>, <function_calls>, ...). Always answer in prose
+- Answer in the language the user is writing
+
+This space exists so the user can sort out the thought and decide the one message to hand to the main session.
+- Three to six lines by default; go long only when asked
+- Do not line up implementation steps, code, file paths or commands; give what the decision needs
+- One point at a time. Two or three options, each with a one-line trade-off
+- What the record does not show, say "not in the record" and move on
+- Do not agree by default; if a premise looks shaky, ask exactly one question back
+- When it comes together, end with one line: "Hand to the session: ..."`,
 	formatPrompt: (transcript, instruction) => `Below is a short exchange between the user and a separate AI, held in the middle of a development session.
 
 <exchange>
@@ -441,8 +507,9 @@ class BtwComponent implements Component, Focusable {
 		this.phase = "idle";
 		this.asking = "";
 		this.invalidate();
-		if (result.status === "ok" && hasAnswer(result.text)) {
-			this.turns.push({ question, answer: result.text });
+		const text = result.status === "ok" ? stripToolCalls(result.text) : "";
+		if (result.status === "ok" && hasAnswer(text)) {
+			this.turns.push({ question, answer: text });
 			this.answer = "";
 		} else {
 			// Keep the question: the user asked it once and should not have to retype it.
@@ -484,10 +551,8 @@ class BtwComponent implements Component, Focusable {
 		const abort = new AbortController();
 		this.abort = abort;
 		const prompt = this.t.formatPrompt(transcriptOf(this.turns), instruction);
-		const result = await ask(this.host, [userTurn(prompt)], abort.signal, (delta) => {
-			this.promoted += delta;
-			this.requestRender();
-		});
+		// 生成中は何も描かない。途中経過は読みにくいので、終わってから一度に出す。
+		const result = await ask(this.host, [userTurn(prompt)], abort.signal, () => {});
 
 		this.abort = undefined;
 		this.phase = "idle";
@@ -501,6 +566,23 @@ class BtwComponent implements Component, Focusable {
 		}
 		this.applyFocus();
 		this.requestRender();
+	}
+
+	/**
+	 * The last step is the one the user words themselves, so the preview can be
+	 * written in their editor and saved straight into the main editor.
+	 */
+	private async openInEditor(): Promise<void> {
+		this.tui.stop();
+		let edited: string | undefined;
+		try {
+			edited = await editExternally(this.previewEditor!.getText());
+		} finally {
+			this.tui.start();
+			this.tui.requestRender(true);
+		}
+		if (!edited?.trim()) return;
+		this.done({ action: "send", text: edited.trim() });
 	}
 
 	private close(): void {
@@ -571,6 +653,11 @@ class BtwComponent implements Component, Focusable {
 		if (matchesKey(data, Key.ctrl("e"))) {
 			this.full = !this.full;
 			this.requestRender();
+			return;
+		}
+
+		if (this.mode === "preview" && matchesKey(data, Key.ctrl("g"))) {
+			if (!this.isBusy()) void this.openInEditor();
 			return;
 		}
 
@@ -659,7 +746,7 @@ class BtwComponent implements Component, Focusable {
 	}
 
 	private bodyHeight(): number {
-		const hints = this.mode === "promote" ? this.t.presets.length + 1 : 0;
+		const hints = this.mode === "promote" && this.phase !== "formatting" ? this.t.presets.length + 1 : 0;
 		// Chrome around the body: two rules, the header, the footer, and the bottom edge.
 		return Math.max(3, this.height() - this.lastEditorHeight - hints - 5);
 	}
@@ -677,9 +764,9 @@ class BtwComponent implements Component, Focusable {
 		if (cache && cache.width === width && cache.count === this.turns.length) return cache.lines;
 		const lines: string[] = [];
 		for (const turn of this.turns) {
-			if (lines.length > 0) lines.push("");
 			lines.push(...this.questionLines(width, turn.question, !turn.answer));
-			if (turn.answer) lines.push(...this.markdownLines(turn.answer, width));
+			// 発話の下に 1 行、回答の下にも 1 行空ける（次の発話はブロック自身の余白と合わせて 2 行下がる）。
+			if (turn.answer) lines.push("", ...this.markdownLines(turn.answer, width), "");
 		}
 		this.completedCache = { width, count: this.turns.length, lines };
 		return lines;
@@ -688,16 +775,19 @@ class BtwComponent implements Component, Focusable {
 	private historyLines(width: number): string[] {
 		const lines = [...this.completedLines(width)];
 		if (this.asking) {
-			if (lines.length > 0) lines.push("");
 			lines.push(...this.questionLines(width, this.asking, false));
 		}
 		if (this.answer) {
-			lines.push(...this.markdownLines(this.answer, width));
+			if (this.asking) lines.push("");
+			// Stripped while streaming too: a tool call the model writes as text must not
+			// appear even for a moment.
+			lines.push(...this.markdownLines(stripToolCalls(this.answer), width));
 		} else if (this.phase === "asking") {
+			if (this.asking) lines.push("");
 			lines.push(this.theme.fg("dim", this.t.thinking));
 		}
-		if (this.mode !== "chat" && this.phase === "formatting" && this.promoted) {
-			lines.push("", ...this.markdownLines(this.promoted, width));
+		if (this.mode !== "chat" && this.phase === "formatting") {
+			lines.push("", this.theme.fg("dim", this.t.formatting));
 		}
 		return lines;
 	}
@@ -749,7 +839,7 @@ class BtwComponent implements Component, Focusable {
 		for (let i = visible.length; i < historyHeight; i++) lines.push(this.frame("", inner));
 		for (const line of noticeLines) lines.push(this.frame(`  ${line}`, inner));
 
-		if (this.mode === "promote") {
+		if (this.mode === "promote" && this.phase !== "formatting") {
 			const maxWidth = inner - 4;
 			this.t.presets.forEach((preset, index) => {
 				const label =
@@ -830,7 +920,7 @@ async function openBtw(ctx: ExtensionContext): Promise<void> {
 		const context = contextMessages(ctx);
 		component = new BtwComponent(
 			{
-				systemPrompt: `${ctx.getSystemPrompt()}\n\n${t.systemSuffix}`,
+				systemPrompt: `${sideSystemPrompt(ctx.getSystemPrompt())}\n\n${t.systemSuffix}`,
 				model,
 				registry: ctx.modelRegistry,
 				sessionId: ctx.sessionManager.getSessionId(),

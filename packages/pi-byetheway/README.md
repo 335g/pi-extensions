@@ -31,6 +31,7 @@ Keys:
 | `ctrl+d` | close and discard (asks first when there is anything to lose) |
 | `ctrl+n` | hand the exchange to the main session (see below); text in the input becomes your own view |
 | `ctrl+e` | toggle between full screen and the bottom half |
+| `ctrl+g` | in the preview: write the message in `$VISUAL`/`$EDITOR` and save it into the main editor |
 | `PageUp`, `PageDown`, `ctrl+f`, `ctrl+b` | scroll the history by one page |
 | `Up` / `Down` | scroll the history by one line (cursor movement while the input is multi-line) |
 | `ctrl+u` | scroll the history by five lines |
@@ -60,6 +61,7 @@ The point of the space is that nothing leaks into the main session by accident, 
    You can edit the text or type any other focus instead. Empty means the default focus.
 3. `Enter` rewrites the whole exchange into one message and shows it.
 4. The preview is editable. `Enter` puts it into the main editor, where you send it with `Enter`; `Esc` goes back;
+   `ctrl+g` writes the preview in `$VISUAL`/`$EDITOR` instead and the saved text goes straight into the main editor;
    `ctrl+r` reformats. The last step stays yours because `sendUserMessage` always starts a turn: sending straight
    from the preview would have the agent answer its own summary.
 
@@ -67,6 +69,21 @@ The point of the space is that nothing leaks into the main session by accident, 
 The rewrite prompt says: write in the first person, keep attribution for the other side's proposals
 ("an alternative was ..."), build on your own view, and output only the message body. Attribution matters — without it the main agent
 reads someone else's suggestion as your own decision.
+
+## How the side answers differ from the session's
+
+The side request uses the session's own system prompt so the answer knows the project (guidelines, project context,
+cwd), but it is rewritten for a side conversation (`sideSystemPrompt` in `messages.ts`):
+
+- The identity line is replaced: a thinking partner that never acts, not a coding agent that reads and edits files.
+- `Available tools` is emptied, and the guidelines that only make sense with tools ("Use bash for file operations…",
+  "Show file paths clearly…") are removed.
+- Pi's own documentation pointers are dropped; they are about pi, not about the user's work.
+
+On top of that the btw suffix states what this space is for: sort out the thought and decide the one message to hand
+to the session. Three to six lines by default, one point at a time, two or three options with one-line trade-offs,
+"not in the record" instead of guessing, one question back when a premise is shaky, and a closing
+`Hand to the session: ...` line once it comes together.
 
 ## What is and is not sent
 
@@ -85,9 +102,10 @@ reads someone else's suggestion as your own decision.
 
 - The btw agent cannot read files or run commands; it only reasons over the session context. Read-only tools
   (`read`, `grep`, `find`, `ls`) are the planned next step.
-- Because the session transcript contains tool calls, a model can try to call a tool even though none are offered.
-  The btw system prompt forbids that explicitly. When a reply comes back empty (the usual symptom of a refused
-  tool call), the panel reports it as an error and puts the question back in the input.
+- Tools are not just withheld, they are kept out of the request's view: the session prompt's `Available tools`
+  list is emptied, the system suffix forbids writing a call, and tool-call syntax that still arrives as text
+  (`<tool_call>`, `<function_calls>`, a `[bash]` line of its own) is stripped before it reaches the panel.
+  When nothing is left after the strip, the panel reports an empty answer and puts the question back in the input.
 - The context is a snapshot taken when `/btw` opens. Work done in the main session after that is not included.
   Reopening the space after a stash keeps the same snapshot.
 - A stashed space is dropped when the session is replaced.

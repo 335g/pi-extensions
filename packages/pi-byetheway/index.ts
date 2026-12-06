@@ -71,9 +71,15 @@ const PANEL_HEIGHT_RATIO = 0.5;
 /**
  * The messages the main agent would have sent, minus tools: this request carries
  * no tool definitions, so `sanitize` flattens tool calls and results to text.
+ *
+ * Extension-injected notes (`custom_message`) are dropped: they are instructions
+ * to the main agent, and a response style among them (an ADHD ruleset, a tone
+ * plugin) would be obeyed here too. This space answers in full: it is read
+ * carefully, not fast.
  */
 function contextMessages(ctx: ExtensionContext): Message[] {
-	return sanitize(convertToLlm(ctx.sessionManager.buildContextEntries().flatMap(sessionEntryToContextMessages)));
+	const entries = ctx.sessionManager.buildContextEntries().filter((entry) => entry.type !== "custom_message");
+	return sanitize(convertToLlm(entries.flatMap(sessionEntryToContextMessages)));
 }
 
 // ---------------------------------------------------------------- model call
@@ -227,7 +233,6 @@ interface Strings {
 	zoom(full: boolean): string;
 	requiresTui: string;
 	peeked: string;
-	placed: string;
 	ownNote: string;
 	defaultInstruction: string;
 	systemSuffix: string;
@@ -240,7 +245,7 @@ const JA: Strings = {
 	above: (lines) => `↑ ${lines} 行`,
 	chatKeys: "Enter 送信 · Shift+Enter 改行 · PgUp/PgDn・↑↓ スクロール · Esc 退避 · ctrl+n 本体へ送る · ctrl+d 終了",
 	promoteKeys: "Enter 整形 · Esc 戻る",
-	previewKeys: "Enter 本体のエディタへ · ctrl+g $EDITOR で書く · Esc 戻る · ctrl+r 整形し直す",
+	previewKeys: "Enter 本体へ送信 · ctrl+g $EDITOR で書いて送信 · Esc 戻る · ctrl+r 整形し直す",
 	closeConfirm: "この検討を破棄して閉じますか？",
 	closeKeys: "Enter/y 破棄 · Esc/n 続ける",
 	thinking: "考えています…",
@@ -254,7 +259,6 @@ const JA: Strings = {
 	noModel: "モデルが選択されていません",
 	requiresTui: "btw は対話モードでのみ使えます",
 	peeked: "btw を退避しました。/btw で再開します",
-	placed: "本体のエディタに置きました。Enter で送信します",
 	ownNote: "自分の見解",
 	defaultInstruction: "結論と根拠、未解決点",
 	zoom: (full) => (full ? "ctrl+e 下半分" : "ctrl+e 全画面"),
@@ -267,12 +271,13 @@ const JA: Strings = {
 - 相手が使っている言語で答える
 
 このスペースの目的は、ユーザが考えを整理し、本体セッションに渡す1つのメッセージを決めることにある。
-- 既定は3〜6行。長い説明は求められたときだけ
-- 実装手順・コード・ファイルパス・コマンドを並べない。判断材料だけ出す
-- 争点は1つに絞る。選択肢は2〜3個、それぞれ1行でトレードオフを付ける
-- 記録に無いことは「記録からは不明」と短く言う
-- 安易に同意しない。前提が怪しければ、問い返しを1つだけ返す
-- 話がまとまったら「本体に渡すなら: 〜」と1文で言い切る`,
+- 具体的に書く。抽象語や一般論で済ませず、対象・条件・理由・影響まで書く
+- 記録の中の具体（ファイル名、関数名、コマンド、ログの行、判断の理由）を引いて根拠にする
+- 選択肢は、それぞれ何が起きるか、どこで壊れるかまで書く。長くなってよい
+- 記録から確かめられないことは「記録からは不明」と明記し、推測は推測と書く
+- 安易に同意しない。前提が怪しければ問い返す
+- 前置き・謝辞・「まとめると」だけの空句は書かない。中身を書く
+- 話がまとまったら「本体に渡すなら: 〜」で言い切る`,
 	formatPrompt: (transcript, instruction) => `以下は、ある開発セッションの途中で、ユーザと別のAIが交わした検討です。
 
 <検討>
@@ -297,7 +302,7 @@ const EN: Strings = {
 	above: (lines) => `↑ ${lines} lines`,
 	chatKeys: "Enter send · Shift+Enter newline · PgUp/PgDn・↑↓ scroll · Esc stash · ctrl+n send to session · ctrl+d close",
 	promoteKeys: "Enter format · Esc back",
-	previewKeys: "Enter into the main editor · ctrl+g write it in $EDITOR · Esc back · ctrl+r reformat",
+	previewKeys: "Enter send to the session · ctrl+g send what you wrote in $EDITOR · Esc back · ctrl+r reformat",
 	closeConfirm: "Discard this side conversation?",
 	closeKeys: "Enter/y discard · Esc/n keep",
 	thinking: "Thinking...",
@@ -311,7 +316,6 @@ const EN: Strings = {
 	noModel: "No model selected",
 	requiresTui: "btw is only available in interactive mode",
 	peeked: "btw stashed. /btw resumes it",
-	placed: "Placed in the main editor; Enter sends it",
 	ownNote: "your own view",
 	defaultInstruction: "the conclusion, the evidence, and what is still open",
 	zoom: (full) => (full ? "ctrl+e half height" : "ctrl+e full height"),
@@ -324,11 +328,12 @@ You are the user's thinking partner: you can read the main session's record, and
 - Answer in the language the user is writing
 
 This space exists so the user can sort out the thought and decide the one message to hand to the main session.
-- Three to six lines by default; go long only when asked
-- Do not line up implementation steps, code, file paths or commands; give what the decision needs
-- One point at a time. Two or three options, each with a one-line trade-off
-- What the record does not show, say "not in the record" and move on
-- Do not agree by default; if a premise looks shaky, ask exactly one question back
+- Be concrete. No abstractions or generalities: name the object, the condition, the reason, the consequence
+- Quote the specifics of the record (file names, function names, commands, log lines, why a call was made) as evidence
+- For each option, say what happens and where it breaks. Length is fine
+- What the record cannot confirm, mark "not in the record"; a guess is labelled a guess
+- Do not agree by default; push back when a premise looks shaky
+- No preamble, acknowledgements, or "in summary" filler. Write the substance
 - When it comes together, end with one line: "Hand to the session: ..."`,
 	formatPrompt: (transcript, instruction) => `Below is a short exchange between the user and a separate AI, held in the middle of a development session.
 
@@ -573,6 +578,8 @@ class BtwComponent implements Component, Focusable {
 	 * written in their editor and saved straight into the main editor.
 	 */
 	private async openInEditor(): Promise<void> {
+		// Nothing to write is nothing to open: an empty buffer in $EDITOR is a dead end.
+		if (!this.previewEditor!.getText().trim()) return;
 		this.tui.stop();
 		let edited: string | undefined;
 		try {
@@ -901,7 +908,7 @@ function transcriptLabel(t: Strings): string {
 /** Kept across `ctx.ui.custom` calls so Esc can stash the space and resume it. */
 let pending: BtwComponent | undefined;
 
-async function openBtw(ctx: ExtensionContext): Promise<void> {
+async function openBtw(ctx: ExtensionContext, pi: ExtensionAPI): Promise<void> {
 	const t = strings();
 	if (ctx.mode !== "tui") {
 		ctx.ui.notify(t.requiresTui, "error");
@@ -939,10 +946,9 @@ async function openBtw(ctx: ExtensionContext): Promise<void> {
 
 	if (result.action === "send") {
 		pending = undefined;
-		// `sendUserMessage` always starts a turn, so the agent would answer its own
-		// summary. Putting the text in the editor keeps the last step the user's.
-		ctx.ui.setEditorText(result.text);
-		ctx.ui.notify(t.placed, "info");
+		// Deciding the message was the work; pressing Enter twice is not a second
+		// decision. While the session is streaming the message is queued instead.
+		pi.sendUserMessage(result.text, ctx.isIdle() ? undefined : { deliverAs: "followUp" });
 		return;
 	}
 	if (result.action === "peek") {
@@ -961,6 +967,6 @@ export default function (pi: ExtensionAPI) {
 
 	pi.registerCommand("btw", {
 		description: "Side conversation space that reads the session without writing to it",
-		handler: (_args, ctx) => openBtw(ctx),
+		handler: (_args, ctx) => openBtw(ctx, pi),
 	});
 }

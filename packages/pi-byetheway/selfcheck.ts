@@ -13,6 +13,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 demo();
 
 const commands: string[] = [];
+const sentUserMessages: unknown[][] = [];
 const shortcuts: string[] = [];
 const events: string[] = [];
 let handler: ((args: unknown, ctx: unknown) => Promise<void>) | undefined;
@@ -23,6 +24,7 @@ const pi = {
 	},
 	registerShortcut: (key: string) => shortcuts.push(key),
 	on: (event: string) => events.push(event),
+	sendUserMessage: (...args: unknown[]) => sentUserMessages.push(args),
 } as never;
 
 extension(pi);
@@ -36,22 +38,51 @@ if (events.join() !== "session_start") throw new Error(`unexpected events: ${eve
 const rows = 40;
 const columns = 100;
 let panel: { render(width: number): string[] } | undefined;
+// The panel renders itself and hands the message back through `done`; the TUI
+// stub records the stop/start pair an external editor needs.
+let panelDone: ((result: unknown) => void) | undefined;
+let tuiStops = 0;
 await handler!(undefined, {
 	mode: "tui",
 	model: { id: "m", provider: "p", baseUrl: "https://example.invalid" },
 	getSystemPrompt: () => "system",
 	modelRegistry: {},
-	sessionManager: { getSessionId: () => "session", buildContextEntries: () => [] },
+	sessionManager: {
+		getSessionId: () => "session",
+		// A response style the user switched on for the main agent is injected as a
+		// custom message; the side conversation must not inherit it.
+		buildContextEntries: () => [
+			{ type: "message", id: "a", parentId: null, message: { role: "user", content: [{ type: "text", text: "作業ログ" }], timestamp: 1 } },
+			{ type: "custom_message", id: "b", parentId: "a", customType: "i-have-adhd-rules", content: [{ type: "text", text: "ADHD MODE ACTIVE" }], timestamp: 2 },
+		],
+	},
 	isIdle: () => true,
 	ui: {
 		notify: () => {},
 		custom: async (factory: (tui: unknown, theme: unknown, keys: unknown, done: unknown) => typeof panel) => {
 			const theme = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text, bold: (text: string) => text, dim: (text: string) => text };
-			panel = factory({ terminal: { rows, columns }, requestRender: () => {} }, theme, {}, () => {});
+			const done = (result: unknown) => {
+				panelDone = result;
+			};
+			panel = factory(
+				{
+					terminal: { rows, columns },
+					requestRender: () => {},
+					stop: () => tuiStops++,
+					start: () => {},
+				},
+				theme,
+				{},
+				done,
+			);
 			return { action: "close" };
 		},
 	},
 });
+const host = (panel as unknown as { host: { context: unknown } }).host;
+const carried = JSON.stringify(host.context);
+if (carried.includes("ADHD MODE ACTIVE")) throw new Error("an injected custom message reached the side context");
+if (!carried.includes("作業ログ")) throw new Error("the session record was dropped from the side context");
 const panelLines = panel!.render(columns);
 const widths = new Set(panelLines.map((line) => visibleWidth(line)));
 if (widths.size !== 1 || !widths.has(columns)) throw new Error(`panel lines are not ${columns} wide: ${[...widths]}`);
@@ -105,6 +136,25 @@ if (scroller.handleMouse(wheel)?.handled !== true) throw new Error("wheel is not
 if (scroller.scroll !== 3) throw new Error(`wheel did not scroll: ${scroller.scroll}`);
 scroller.handleInput("\x06"); // ctrl+f
 if (scroller.scroll !== 0) throw new Error(`ctrl+f did not page down: ${scroller.scroll}`);
+// ctrl+g must stay a preview-only key: anywhere else it would suspend the TUI for
+// an editor the user did not ask for.
+const handoff = panel as unknown as {
+	mode: string;
+	previewEditor: { setText(text: string): void; getText(): string };
+	handleInput(data: string): void;
+};
+const ctrlG = "\x07";
+handoff.mode = "chat";
+handoff.handleInput(ctrlG);
+if (tuiStops !== 0) throw new Error(`ctrl+g suspended the TUI in chat mode: ${tuiStops}`);
+handoff.mode = "promote";
+handoff.handleInput(ctrlG);
+if (tuiStops !== 0) throw new Error(`ctrl+g suspended the TUI in promote mode: ${tuiStops}`);
+handoff.mode = "preview";
+handoff.previewEditor.setText("   ");
+handoff.handleInput(ctrlG);
+if (tuiStops !== 0) throw new Error(`ctrl+g opened the editor on an empty preview: ${tuiStops}`);
+
 // External editor: `$EDITOR` gets the text on disk and its saved form comes back;
 // a non-zero exit keeps the text the preview already had.
 const editorDirectory = mkdtempSync(join(tmpdir(), "btw-selfcheck-"));
@@ -116,6 +166,38 @@ const saved = await editExternally("draft\n");
 if (saved !== "draft\nedited") throw new Error(`external editor did not round-trip: ${JSON.stringify(saved)}`);
 writeFileSync(editor, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 if ((await editExternally("draft")) !== undefined) throw new Error("an aborted editor must keep the text");
+
+// ... and in the preview it does suspend the TUI, then hands the saved text over.
+writeFileSync(editor, "#!/bin/sh\nprintf 'tail' >> \"$1\"\n", { mode: 0o755 });
+handoff.mode = "preview";
+handoff.previewEditor.setText("head");
+handoff.handleInput(ctrlG);
+for (let i = 0; i < 200 && !panelDone; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+if (tuiStops !== 1) throw new Error(`the preview did not suspend the TUI once: ${tuiStops}`);
+if ((panelDone as { action?: string; text?: string } | undefined)?.text !== "headtail") {
+	throw new Error(`the preview did not hand over the edited text: ${JSON.stringify(panelDone)}`);
+}
 rmSync(editorDirectory, { recursive: true, force: true });
+
+// Handing over sends: the user decided the message in the panel, so there is no
+// second Enter in the main editor.
+const editorTexts: string[] = [];
+await handler!(undefined, {
+	mode: "tui",
+	model: { id: "m", provider: "p", baseUrl: "https://example.invalid" },
+	getSystemPrompt: () => "system",
+	modelRegistry: {},
+	sessionManager: { getSessionId: () => "session", buildContextEntries: () => [] },
+	isIdle: () => true,
+	ui: {
+		notify: () => {},
+		setEditorText: (text: string) => editorTexts.push(text),
+		custom: async () => ({ action: "send", text: "決定事項" }),
+	},
+});
+if (sentUserMessages.length !== 1 || sentUserMessages[0]![0] !== "決定事項") {
+	throw new Error(`the preview was not sent: ${JSON.stringify(sentUserMessages)}`);
+}
+if (editorTexts.length !== 0) throw new Error(`the preview was pasted into the editor instead: ${editorTexts}`);
 
 console.log("pi-byetheway: ok");

@@ -31,11 +31,15 @@ Keys:
 | `ctrl+d` | close and discard (asks first when there is anything to lose) |
 | `ctrl+n` | hand the exchange to the main session (see below); text in the input becomes your own view |
 | `ctrl+e` | toggle between full screen and the bottom half |
-| `ctrl+g` | in the preview: write the message in `$VISUAL`/`$EDITOR` and save it into the main editor |
+| `ctrl+g` | in the preview with text: write the message in `$VISUAL`/`$EDITOR` and send it when you save and quit (nowhere else) |
 | `PageUp`, `PageDown`, `ctrl+f`, `ctrl+b` | scroll the history by one page |
 | `Up` / `Down` | scroll the history by one line (cursor movement while the input is multi-line) |
 | `ctrl+u` | scroll the history by five lines |
 | mouse wheel | scroll the history (fullscreen mode only) |
+
+`ctrl+g` is btw's own binding, so it keeps working if you disable pi's built-in one. To make the editor open only
+here, put `{"app.editor.external": []}` in `~/.pi/agent/keybindings.json` (the main editor's `ctrl+g` and the
+`ctx.ui.editor()` dialogs then stop opening `$EDITOR`).
 
 These keys only apply while the btw panel has focus. The hand-off key is `ctrl+n` rather than the more obvious
 `ctrl+p` because **`ctrl+p` cycles the model** in pi's main editor; pressing it there expecting a hand-off would
@@ -60,10 +64,10 @@ The point of the space is that nothing leaks into the main session by accident, 
 2. `1`-`4` insert a preset (`Conclusion and evidence`, `Decision and reason`, `Open questions`, `Rejected options`).
    You can edit the text or type any other focus instead. Empty means the default focus.
 3. `Enter` rewrites the whole exchange into one message and shows it.
-4. The preview is editable. `Enter` puts it into the main editor, where you send it with `Enter`; `Esc` goes back;
-   `ctrl+g` writes the preview in `$VISUAL`/`$EDITOR` instead and the saved text goes straight into the main editor;
-   `ctrl+r` reformats. The last step stays yours because `sendUserMessage` always starts a turn: sending straight
-   from the preview would have the agent answer its own summary.
+4. The preview is editable. `Enter` sends it to the session and the agent starts answering; `ctrl+g` writes it in
+   `$VISUAL`/`$EDITOR` and sends what you saved on quit; `Esc` goes back; `ctrl+r` reformats. Deciding the message is
+   the work, so there is no second Enter in the main editor. While the session is streaming the message is queued
+   (`followUp`) instead of interrupting.
 
 `5` skips the rewrite and previews the raw transcript, which is the escape hatch for when the rewrite misses.
 The rewrite prompt says: write in the first person, keep attribution for the other side's proposals
@@ -81,14 +85,18 @@ cwd), but it is rewritten for a side conversation (`sideSystemPrompt` in `messag
 - Pi's own documentation pointers are dropped; they are about pi, not about the user's work.
 
 On top of that the btw suffix states what this space is for: sort out the thought and decide the one message to hand
-to the session. Three to six lines by default, one point at a time, two or three options with one-line trade-offs,
-"not in the record" instead of guessing, one question back when a premise is shaky, and a closing
-`Hand to the session: ...` line once it comes together.
+to the session. Answers are meant to be concrete and long enough to be useful — name the object, the condition, the
+reason and the consequence, quote file names, commands and log lines from the record, and say what breaks for each
+option. Style is not inherited: extension-injected messages are dropped from the context, so a response style the
+user switched on for the main session (an ADHD ruleset, for example) does not shape the side answers, which are read
+carefully rather than fast.
 
 ## What is and is not sent
 
 - Nothing is written to the session file. There are no `appendEntry` calls and no messages.
-- The main agent's context is untouched until you send the message from the main editor.
+- The main agent's context is untouched until the panel sends the message.
+- Extension-injected notes (`custom_message` entries: a response style, a state reminder) are dropped; they are
+  instructions to the main agent, not part of the work being discussed.
 - The btw request carries the messages the main agent would have sent (the session branch with compaction applied),
   plus the exchange so far. It carries **no tool definitions**, so the record is flattened to text:
   a tool result becomes `[read の出力] ...`, and a tool call inside a turn that also has prose becomes `[read]`.

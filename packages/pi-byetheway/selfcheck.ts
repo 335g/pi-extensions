@@ -3,7 +3,10 @@
  * and the private-runtime access. `node selfcheck.ts`
  */
 
-import extension, { runtimeStream } from "./index.ts";
+import extension, { editExternally, runtimeStream } from "./index.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { demo } from "./messages.ts";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
@@ -43,7 +46,7 @@ await handler!(undefined, {
 	ui: {
 		notify: () => {},
 		custom: async (factory: (tui: unknown, theme: unknown, keys: unknown, done: unknown) => typeof panel) => {
-			const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text, dim: (text: string) => text };
+			const theme = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text, bold: (text: string) => text, dim: (text: string) => text };
 			panel = factory({ terminal: { rows, columns }, requestRender: () => {} }, theme, {}, () => {});
 			return { action: "close" };
 		},
@@ -102,4 +105,17 @@ if (scroller.handleMouse(wheel)?.handled !== true) throw new Error("wheel is not
 if (scroller.scroll !== 3) throw new Error(`wheel did not scroll: ${scroller.scroll}`);
 scroller.handleInput("\x06"); // ctrl+f
 if (scroller.scroll !== 0) throw new Error(`ctrl+f did not page down: ${scroller.scroll}`);
+// External editor: `$EDITOR` gets the text on disk and its saved form comes back;
+// a non-zero exit keeps the text the preview already had.
+const editorDirectory = mkdtempSync(join(tmpdir(), "btw-selfcheck-"));
+const editor = join(editorDirectory, "editor.sh");
+process.env.VISUAL = "";
+process.env.EDITOR = editor;
+writeFileSync(editor, "#!/bin/sh\nprintf 'edited' >> \"$1\"\n", { mode: 0o755 });
+const saved = await editExternally("draft\n");
+if (saved !== "draft\nedited") throw new Error(`external editor did not round-trip: ${JSON.stringify(saved)}`);
+writeFileSync(editor, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+if ((await editExternally("draft")) !== undefined) throw new Error("an aborted editor must keep the text");
+rmSync(editorDirectory, { recursive: true, force: true });
+
 console.log("pi-byetheway: ok");

@@ -3,7 +3,7 @@
  * and the private-runtime access. `node selfcheck.ts`
  */
 
-import extension, { editExternally, runtimeStream } from "./index.ts";
+import extension, { editExternally, runtimeStream, strings } from "./index.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -199,5 +199,18 @@ if (sentUserMessages.length !== 1 || sentUserMessages[0]![0] !== "決定事項")
 	throw new Error(`the preview was not sent: ${JSON.stringify(sentUserMessages)}`);
 }
 if (editorTexts.length !== 0) throw new Error(`the preview was pasted into the editor instead: ${editorTexts}`);
+
+// Language: an exported-but-empty LC_ALL must not flip the panel to English.
+const savedEnv = { LC_ALL: process.env.LC_ALL, LC_MESSAGES: process.env.LC_MESSAGES, LANG: process.env.LANG };
+process.env.LC_ALL = "";
+process.env.LC_MESSAGES = "";
+process.env.LANG = "ja_JP.UTF-8";
+if (strings().presets[0] !== "結論と根拠") throw new Error("an empty LC_ALL flipped the panel to English");
+process.env.LC_ALL = "en_US.UTF-8";
+if (strings().presets[0] !== "Conclusion and evidence") throw new Error("LC_ALL must win over LANG");
+for (const [key, value] of Object.entries(savedEnv)) {
+	if (value === undefined) delete process.env[key];
+	else process.env[key] = value;
+}
 
 console.log("pi-byetheway: ok");

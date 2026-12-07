@@ -353,8 +353,10 @@ Rules:
 - Be short: conclusion, evidence, open questions`,
 };
 
-function strings(): Strings {
-	const locale = process.env.LC_ALL ?? process.env.LANG ?? "";
+export function strings(): Strings {
+	// `||`, not `??`: an exported-but-empty LC_ALL must fall through to LANG, which
+	// is how the same terminal ends up Japanese in one launch and English in another.
+	const locale = process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "";
 	return /^ja/i.test(locale) ? JA : EN;
 }
 

@@ -300,16 +300,17 @@ class SummaryPanel {
 			return this.done({ kind: "toggle" });
 		}
 		if (data === "?") return this.toggleHelp();
-		// 行送りは他のキー割り当てに先に見る。1 行は矢印と j/k、1 画面はページキーと ctrl+f / ctrl+b。
+		// 行送りは他のキー割り当てに先に見る。1 行は矢印と j/k、1 画面はページキーと [ / ]。
+		// ctrl+f / ctrl+b は使わない: 端末や herdr の検索に取られ、パネルまで届かない。
 		const page = this.winRows || this.visibleRows();
 		const step =
 			matchesKey(data, "down") || matchesKey(data, "j")
 				? 1
 				: matchesKey(data, "up") || matchesKey(data, "k")
 					? -1
-					: matchesKey(data, "pagedown") || matchesKey(data, "ctrl+f")
+					: matchesKey(data, "pagedown") || matchesKey(data, "]")
 						? page
-						: matchesKey(data, "pageup") || matchesKey(data, "ctrl+b")
+						: matchesKey(data, "pageup") || matchesKey(data, "[")
 							? -page
 							: 0;
 		if (step) return this.scrollBy(step);

@@ -6,6 +6,9 @@
  */
 
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { Value } from "typebox/value";
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -165,10 +168,27 @@ footerFactory = undefined;
 await fire("session_start");
 assert.ok(footerFactory, "state restored from the session branch");
 
+// 写し（herdr の Timeline mod が読む）は計画があるときだけ存在する
+const probeAgentDir = mkdtempSync(join(tmpdir(), "timeline-mirror-"));
+process.env.PI_CODING_AGENT_DIR = probeAgentDir;
+const probeCwd = "/tmp/probe-project";
+const mirror = join(probeAgentDir, "timeline", "tmp", "probe-project.json");
+await tool.execute("call-mirror", { tasks: [{ id: "m1", title: "写しを書く", status: "active" }] }, undefined, undefined, {
+	...ctx,
+	cwd: probeCwd,
+});
+assert.ok(existsSync(mirror), "a plan writes the herdr mirror");
+const mirrored = JSON.parse(readFileSync(mirror, "utf8")).tasks.map((t: { id: string }) => t.id);
+assert.ok(mirrored.includes("m1"), "the mirror carries the tasks");
+
 // /timeline-reset で計画と footer を手動で消去し、空を永続化する
 await commands.get("timeline-reset")?.("", ctx);
 assert.equal(footerFactory, undefined, "reset clears the footer");
 assert.deepEqual((entries.at(-1) as any).data.tasks, [], "reset persists an empty plan");
+// 写しは消す: herdr の Timeline mod は「ファイルが無い」を空の表示に使う
+await commands.get("timeline-reset")?.("", { ...ctx, cwd: probeCwd });
+assert.equal(existsSync(mirror), false, "reset removes the herdr mirror");
+delete process.env.PI_CODING_AGENT_DIR;
 
 // 全画面: ヘッダ・子タスクのインデント・ノート・スクロール
 await tool.execute(

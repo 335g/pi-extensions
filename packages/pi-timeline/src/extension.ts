@@ -10,7 +10,7 @@
  * 定時報告（モデルへ割り込み送信）はしない。見たい時にキーで開く。
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { FooterComponent, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
@@ -32,16 +32,28 @@ import {
 const STATE = "pi-timeline";
 const TICK_MS = 1000;
 /** 写しを置く親。herdr の Timeline mod は既定で `<home>/.pi/agent/timeline` を読む。 */
-const AGENT_DIR = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent");
+const agentDir = (): string => process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent");
 
 /** セッションの外（herdr のペイン）からも進捗を読めるように、作業フォルダの外へ平文で書き出す。 */
 function writeMirror(cwd: string, tasks: readonly Task[]): void {
 	try {
-		const file = mirrorPath(AGENT_DIR, cwd);
+		const file = mirrorPath(agentDir(), cwd);
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, `${JSON.stringify({ version: 1, tasks }, null, 2)}\n`);
 	} catch {
 		// 読み取り専用のフォルダでも pi は止めない。セッション側にだけ残す。
+	}
+}
+
+/**
+ * 消去は写しごと消す。空の写しを残すと herdr 側は「計画が無い」と「空の計画」を区別できず、
+ * 次に別のセッションが開いたときに前の計画が生き残ったように見える。
+ */
+function clearMirror(cwd: string): void {
+	try {
+		rmSync(mirrorPath(agentDir(), cwd), { force: true });
+	} catch {
+		// 読み取り専用のフォルダでも pi は止めない。
 	}
 }
 
@@ -394,7 +406,7 @@ export default function (pi: ExtensionAPI) {
 		handler: async (_args, ctx) => {
 			tasks = [];
 			save(ctx);
-			writeMirror(ctx.cwd, tasks);
+			clearMirror(ctx.cwd);
 			if (ctx.hasUI) ctx.ui.notify("timeline を消去しました", "info");
 		},
 	});

@@ -53,7 +53,9 @@ The plan is stored with `pi.appendEntry("pi-timeline", ...)` in the session JSON
 
 The same plan is mirrored to `~/.pi/agent/timeline/<folder>.json` (the working folder mirrored under the agent directory, `PI_CODING_AGENT_DIR` honored) so a Herdr pane can read it without touching your repo.
 
-`/timeline-reset` clears the plan and the footer line by hand (it persists the empty state, so it is not restored).
+`/timeline-reset` clears the plan, the footer line and the Herdr copy by hand (it persists the empty state, so it is
+not restored). The mirror file is removed rather than emptied, so a Herdr Timeline pane falls back to its "no timeline
+yet" state instead of showing a stale, empty plan.
 
 ## Settings
 

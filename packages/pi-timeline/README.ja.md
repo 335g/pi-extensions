@@ -53,7 +53,8 @@ pi install @335g/pi-timeline
 
 計画は `pi.appendEntry("pi-timeline", ...)` でセッションの JSONL に保存する。セッション再開・分岐・`/reload` で復元する（ブランチ上の最新を使う）。
 
-`/timeline-reset` で計画と footer の行を手動で消去する（空の状態を保存するので復元されない）。
+`/timeline-reset` で計画・footer の行・herdr 用の写しをまとめて消去する（空の状態を保存するので復元されない）。
+写しは空にせず消す。herdr の Timeline ペインは「計画が無い」表示に戻り、空の計画が残らない。
 
 同じ内容を `~/.pi/agent/timeline/<folder>.json` にも写す（作業フォルダを鏡写しにする。`PI_CODING_AGENT_DIR` を尊重）。herdr のペインがリポジトリを見ずに読めるようにするため。
 

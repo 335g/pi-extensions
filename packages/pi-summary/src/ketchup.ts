@@ -50,11 +50,11 @@ export const buildKetchupPrompt = (turns: Turn[], since: Turn[]): { systemPrompt
 		"以下はログです。",
 		"",
 		"<最後のメッセージ以降>",
-		...(since.length ? serialize(since) : ["（なし）"]),
+		...(since.length ? [serialize(since)] : ["（なし）"]),
 		"</最後のメッセージ以降>",
 		"",
 		"<会話全体（待っている判断の根拠に使う）>",
-		...(turns.length ? serialize(turns) : ["（なし）"]),
+		...(turns.length ? [serialize(turns)] : ["（なし）"]),
 		"</会話全体>",
 	];
 	return { systemPrompt: SYSTEM_PROMPT, user: instruction.join("\n") };

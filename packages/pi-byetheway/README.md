@@ -80,8 +80,8 @@ The side request uses the session's own system prompt so the answer knows the pr
 cwd), but it is rewritten for a side conversation (`sideSystemPrompt` in `messages.ts`):
 
 - The identity line is replaced: a thinking partner that never acts, not a coding agent that reads and edits files.
-- `Available tools` is emptied, and the guidelines that only make sense with tools ("Use bash for file operations…",
-  "Show file paths clearly…") are removed.
+- `Available tools` is reduced to the read-only set (`read`, `grep`, `find`, `ls`), and the guidelines that only make
+  sense with the other tools ("Use bash for file operations…", "Show file paths clearly…") are removed.
 - Pi's own documentation pointers are dropped; they are about pi, not about the user's work.
 
 On top of that the btw suffix states what this space is for: sort out the thought and decide the one message to hand
@@ -97,8 +97,11 @@ carefully rather than fast.
 - The main agent's context is untouched until the panel sends the message.
 - Extension-injected notes (`custom_message` entries: a response style, a state reminder) are dropped; they are
   instructions to the main agent, not part of the work being discussed.
+- The only tool definitions the btw request carries are the read-only ones (`read`, `grep`, `find`, `ls`), so the
+  side space can look at the working tree and nothing else: no writes, no edits, no commands. They run locally with
+  the session's cwd and the result goes back to the model as a tool result; at most 6 tool calls per question.
 - The btw request carries the messages the main agent would have sent (the session branch with compaction applied),
-  plus the exchange so far. It carries **no tool definitions**, so the record is flattened to text:
+  plus the exchange so far. The record is flattened to text:
   a tool result becomes `[read の出力] ...`, and a tool call inside a turn that also has prose becomes `[read]`.
   A turn that consists of nothing but tool calls is dropped, because keeping it would leave a `[bash]` line per call
   and read as an example of answering with a tool call. Images are replaced with `(画像は省略)`.
@@ -108,8 +111,8 @@ carefully rather than fast.
 
 ## Limitations
 
-- The btw agent cannot read files or run commands; it only reasons over the session context. Read-only tools
-  (`read`, `grep`, `find`, `ls`) are the planned next step.
+- The btw agent can only look: `read`, `grep`, `find`, `ls`. It cannot write, edit, or run a command, and any other
+  tool call is answered with an error result saying so.
 - Tools are not just withheld, they are kept out of the request's view: the session prompt's `Available tools`
   list is emptied, the system suffix forbids writing a call, and tool-call syntax that still arrives as text
   (`<tool_call>`, `<function_calls>`, a `[bash]` line of its own) is stripped before it reaches the panel.

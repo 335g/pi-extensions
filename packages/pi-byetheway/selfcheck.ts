@@ -3,8 +3,8 @@
  * and the private-runtime access. `node selfcheck.ts`
  */
 
-import extension, { editExternally, runtimeStream, strings } from "./index.ts";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import extension, { DEFAULT_BASH_ALLOW, editExternally, loadConfig, runtimeStream, sideBashTool, strings } from "./index.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { demo, SIDE_TOOLS } from "./messages.ts";
@@ -181,10 +181,43 @@ if ((panelDone as { action?: string; text?: string } | undefined)?.text !== "hea
 }
 rmSync(editorDirectory, { recursive: true, force: true });
 
+// The allowlist lives in the extension's own file: `.pi/pi-byetheway.json`.
+const allowProbe = mkdtempSync(join(tmpdir(), "btw-allow-"));
+const writeConfig = (root: string, config: unknown) => {
+	mkdirSync(join(root, ".pi"), { recursive: true });
+	writeFileSync(join(root, ".pi", "pi-byetheway.json"), JSON.stringify(config));
+};
+if (loadConfig(allowProbe).bashAllow.join() !== DEFAULT_BASH_ALLOW.join()) {
+	throw new Error(`a project without a config must use the default allowlist: ${loadConfig(allowProbe).bashAllow}`);
+}
+writeConfig(allowProbe, { bashAllow: ["rg", " hc ", 3] });
+if (loadConfig(allowProbe).bashAllow.join() !== "rg,hc") throw new Error(`the config was not read: ${loadConfig(allowProbe).bashAllow}`);
+writeConfig(allowProbe, { bashAllow: [] });
+if (loadConfig(allowProbe).bashAllow.length !== 0) throw new Error("an empty bashAllow must turn bash off");
+writeFileSync(join(allowProbe, ".pi", "pi-byetheway.json"), "{ not json");
+if (loadConfig(allowProbe).bashAllow.join() !== DEFAULT_BASH_ALLOW.join()) {
+	throw new Error("a broken config must fall back to the defaults");
+}
+rmSync(allowProbe, { recursive: true, force: true });
+
 // The prompt's tool list and the tools actually handed over must be the same set.
-const offered = createReadOnlyTools(process.cwd()).map((tool) => tool.name);
+const offered = [...createReadOnlyTools(process.cwd()).map((tool) => tool.name), sideBashTool(process.cwd()).name];
 if (offered.join() !== Object.keys(SIDE_TOOLS).join()) {
 	throw new Error(`side tools drifted: prompt ${Object.keys(SIDE_TOOLS).join()} vs request ${offered.join()}`);
+}
+
+// bash is gated on the allowlist before the shell starts.
+const bash = sideBashTool(process.cwd());
+const okRun = await bash.execute("b1", { command: `${DEFAULT_BASH_ALLOW[0]} --version` });
+if (okRun.content.length === 0) throw new Error("an allowlisted program produced no output");
+for (const command of ["rm -rf /tmp/btw-should-not-run", "echo hi", "  "]) {
+	let refused = false;
+	try {
+		await bash.execute("b2", { command });
+	} catch (error) {
+		refused = /許可リスト/.test(String(error));
+	}
+	if (!refused) throw new Error(`bash ran a command that is not allowlisted: ${command}`);
 }
 
 // The side space may read files and nothing else: one tool round, then the answer.

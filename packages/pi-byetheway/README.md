@@ -80,8 +80,8 @@ The side request uses the session's own system prompt so the answer knows the pr
 cwd), but it is rewritten for a side conversation (`sideSystemPrompt` in `messages.ts`):
 
 - The identity line is replaced: a thinking partner that never acts, not a coding agent that reads and edits files.
-- `Available tools` is reduced to the read-only set (`read`, `grep`, `find`, `ls`), and the guidelines that only make
-  sense with the other tools ("Use bash for file operations…", "Show file paths clearly…") are removed.
+- `Available tools` is reduced to `read`, `grep`, `find`, `ls` and an allowlisted `bash`, and the guidelines that only
+  make sense with the other tools ("Use bash for file operations…", "Show file paths clearly…") are removed.
 - Pi's own documentation pointers are dropped; they are about pi, not about the user's work.
 
 On top of that the btw suffix states what this space is for: sort out the thought and decide the one message to hand
@@ -97,9 +97,10 @@ carefully rather than fast.
 - The main agent's context is untouched until the panel sends the message.
 - Extension-injected notes (`custom_message` entries: a response style, a state reminder) are dropped; they are
   instructions to the main agent, not part of the work being discussed.
-- The only tool definitions the btw request carries are the read-only ones (`read`, `grep`, `find`, `ls`), so the
-  side space can look at the working tree and nothing else: no writes, no edits, no commands. They run locally with
-  the session's cwd and the result goes back to the model as a tool result; at most 6 tool calls per question.
+- The tool definitions the btw request carries are the read-only ones (`read`, `grep`, `find`, `ls`) plus `bash`,
+  which only runs programs on an allowlist (first word of the command). Everything
+  else is refused before the shell starts, so the side space can look and query but not change the tree. They run
+  locally with the session's cwd; at most 6 tool calls per question.
 - The btw request carries the messages the main agent would have sent (the session branch with compaction applied),
   plus the exchange so far. The record is flattened to text:
   a tool result becomes `[read の出力] ...`, and a tool call inside a turn that also has prose becomes `[read]`.
@@ -109,10 +110,30 @@ carefully rather than fast.
 - Because that prefix is identical to the main session's, providers with prefix caching usually charge the
   context at the cached rate. A long uncompacted session still means a large request per turn.
 
+## The bash allowlist
+
+`bash` in the side space runs a program only when the first word of the command is on the allowlist. The list lives in
+this extension's own file, `.pi/pi-byetheway.json` (like `.pi/pi-autocommit.json`), and defaults to `git`, `gh`, `rg`,
+`jq` when the file is missing:
+
+```json
+{
+  "bashAllow": ["git", "rg", "hc", "herdr-app"]
+}
+```
+
+`"bashAllow": []` turns bash off; a broken file falls back to the defaults. The file is read when `/btw` opens, so
+reopen the space after editing it.
+
+The check is the first word only: once `git` is allowed, `git commit` runs. It keeps the side space from reaching a
+tool nobody listed; it is not a sandbox.
+
 ## Limitations
 
-- The btw agent can only look: `read`, `grep`, `find`, `ls`. It cannot write, edit, or run a command, and any other
-  tool call is answered with an error result saying so.
+- The btw agent can only look: `read`, `grep`, `find`, `ls`, and `bash` for programs on the allowlist. It cannot
+  write or edit, and any other tool call is answered with an error result saying so.
+- The bash check is the first word only, so `git commit` passes once `git` is allowed. It is a guardrail against
+  accidents, not a sandbox.
 - Tools are not just withheld, they are kept out of the request's view: the session prompt's `Available tools`
   list is emptied, the system suffix forbids writing a call, and tool-call syntax that still arrives as text
   (`<tool_call>`, `<function_calls>`, a `[bash]` line of its own) is stripped before it reaches the panel.

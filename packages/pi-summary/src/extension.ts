@@ -890,7 +890,7 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			// shortcut: custom message はモデル文脈にも入る。表示専用の文脈混入を避けるには registerEntryRenderer が要る。
-			pi.sendMessage({ customType: "tadaima", content: text, display: true });
+			void pi.sendMessage({ customType: "tadaima", content: text, display: true });
 		},
 	});
 

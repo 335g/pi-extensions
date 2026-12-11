@@ -17,9 +17,13 @@ import type {
 	AssistantMessage,
 	AssistantMessageEvent,
 	Context,
+	ImageContent,
 	Message,
 	Model,
 	ProviderHeaders,
+	TextContent,
+	Tool,
+	ToolCall,
 } from "@earendil-works/pi-ai";
 import {
 	type ExtensionAPI,
@@ -27,6 +31,7 @@ import {
 	type ModelRegistry,
 	type Theme,
 	convertToLlm,
+	createReadOnlyTools,
 	getMarkdownTheme,
 	getSelectListTheme,
 	sessionEntryToContextMessages,
@@ -54,6 +59,7 @@ import {
 	pinScroll,
 	sanitize,
 	sideSystemPrompt,
+	SIDE_TOOLS,
 	stripToolCalls,
 	transcriptOf,
 	userTurn,
@@ -127,13 +133,25 @@ function responseText(message: AssistantMessage): string {
 		.trim();
 }
 
-async function ask(
-	host: Host,
-	messages: Message[],
-	signal: AbortSignal,
-	onDelta: (delta: string) => void,
-): Promise<AskOutcome> {
-	const context: Context = { systemPrompt: host.systemPrompt, messages };
+/** A tool the side space may both advertise and run. Only `read` is ever passed in. */
+type SideTool = Tool & {
+	execute(
+		id: string,
+		params: Record<string, unknown>,
+		signal?: AbortSignal,
+	): Promise<{ content: (TextContent | ImageContent)[] }>;
+};
+
+/** How many file reads one question may cost before the model has to answer. */
+const MAX_TOOL_ROUNDS = 6;
+
+type Step =
+	| { status: "ok"; message: AssistantMessage; streamed: string }
+	| { status: "error"; message: string }
+	| { status: "aborted" };
+
+/** One provider round trip: stream it (or complete it) and return the whole message. */
+async function once(host: Host, context: Context, signal: AbortSignal, onDelta: (delta: string) => void): Promise<Step> {
 	const options = {
 		signal,
 		sessionId: host.sessionId,
@@ -148,18 +166,18 @@ async function ask(
 			if (response.stopReason === "error") return { status: "error", message: response.errorMessage ?? "error" };
 			const text = responseText(response);
 			onDelta(text);
-			return { status: "ok", text };
+			return { status: "ok", message: response, streamed: text };
 		} catch (error) {
 			return { status: "error", message: describe(error) };
 		}
 	}
 
-	let text = "";
+	let streamed = "";
 	let final: AssistantMessage | undefined;
 	try {
 		for await (const event of stream(host.model, context, options)) {
 			if (event.type === "text_delta") {
-				text += event.delta;
+				streamed += event.delta;
 				onDelta(event.delta);
 			} else if (event.type === "done") {
 				final = event.message;
@@ -172,7 +190,58 @@ async function ask(
 		if (signal.aborted) return { status: "aborted" };
 		return { status: "error", message: describe(error) };
 	}
-	return { status: "ok", text: final ? responseText(final) || text : text };
+	if (!final) return { status: "ok", message: { role: "assistant", content: [{ type: "text", text: streamed }] } as AssistantMessage, streamed };
+	return { status: "ok", message: final, streamed };
+}
+
+/** Run one call the model asked for. A failure becomes a result the model can read. */
+async function runTool(host: Host, call: ToolCall, signal: AbortSignal): Promise<Message> {
+	const tool = host.tools.find((candidate) => candidate.name === call.name);
+	const fail = (text: string): Message =>
+		({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: [{ type: "text", text }], isError: true, timestamp: Date.now() }) as unknown as Message;
+	if (!tool) return fail(`${call.name} はこのスペースでは使えません。使えるのは ${Object.keys(SIDE_TOOLS).join(" / ")} だけです`);
+	try {
+		const result = await tool.execute(call.id, call.arguments, signal);
+		return {
+			role: "toolResult",
+			toolCallId: call.id,
+			toolName: call.name,
+			content: result.content,
+			isError: false,
+			timestamp: Date.now(),
+		} as unknown as Message;
+	} catch (error) {
+		return fail(describe(error));
+	}
+}
+
+/**
+ * One question, answered with at most a few `read` calls. The side space may look
+ * at the working tree but never change it, so the tool list is exactly one entry.
+ */
+async function ask(
+	host: Host,
+	messages: Message[],
+	signal: AbortSignal,
+	onDelta: (delta: string) => void,
+	onTool: (label: string) => void,
+): Promise<AskOutcome> {
+	const conversation = [...messages];
+	const context: Context = { systemPrompt: host.systemPrompt, messages: conversation, tools: host.tools };
+
+	for (let round = 0; ; round++) {
+		const step = await once(host, context, signal, onDelta);
+		if (step.status !== "ok") return step;
+		const calls = step.message.content.filter((block): block is ToolCall => block.type === "toolCall");
+		const text = responseText(step.message) || step.streamed;
+		if (calls.length === 0 || round >= MAX_TOOL_ROUNDS) return { status: "ok", text };
+		conversation.push(step.message);
+		for (const call of calls) {
+			onTool(`${call.name} ${typeof call.arguments?.path === "string" ? call.arguments.path : ""}`.trim());
+			conversation.push(await runTool(host, call, signal));
+			if (signal.aborted) return { status: "aborted" };
+		}
+	}
 }
 
 function describe(error: unknown): string {
@@ -264,10 +333,11 @@ const JA: Strings = {
 	zoom: (full) => (full ? "ctrl+e 下半分" : "ctrl+e 全画面"),
 	systemSuffix: `# btw モード
 あなたは本体セッションの記録を読める、思考の壁打ち相手であり、実行主体ではない。
-- ツールは使えない。ファイルを読む、コマンドを実行する、変更を加えることはできない
+- 使えるツールは read / grep / find / ls（読み取り専用）。ファイルは読めるが、書き込み・編集・コマンド実行はできない。これ以外を呼ぼうとしない
+- 読んだ内容は「何が書いてあったか」ではなく「判断に何を使うか」に絞って引用する
 - 渡される記録は文脈であり、あなたが実行したことではない
-- 「実行します」「確認します」と宣言せず、記録だけで答えられないことは答えられないと短く述べる
-- ツール呼び出しの形式（[bash] のような行、<tool_call>、<function_calls> など）を一切書かない。常に文章で答える
+- 「実行します」「確認します」と宣言せず、記録と読んだファイルで答えられないことは答えられないと述べる
+- ツール呼び出しを文章で書かない（[bash] のような行、<tool_call>、<function_calls> など）。ツールは実際に呼ぶ
 - 相手が使っている言語で答える
 
 このスペースの目的は、ユーザが考えを整理し、本体セッションに渡す1つのメッセージを決めることにある。
@@ -321,10 +391,11 @@ const EN: Strings = {
 	zoom: (full) => (full ? "ctrl+e half height" : "ctrl+e full height"),
 	systemSuffix: `# btw mode
 You are the user's thinking partner: you can read the main session's record, and you are not the one acting.
-- You have no tools. You cannot read files, run commands, or change anything
+- read, grep, find and ls are your only tools. You can look, but you cannot write, edit, or run anything. Do not call anything else
+- Quote what you read only as far as it decides the question, not as a file dump
 - The record below is context, not something you did
-- Never announce "I will run/check ..."; if the record alone cannot answer, say so briefly
-- Never write tool-call syntax ([bash]-style lines, <tool_call>, <function_calls>, ...). Always answer in prose
+- Never announce "I will run/check ..."; what the record and the files you read cannot answer, say so
+- Do not write tool-call syntax in prose ([bash]-style lines, <tool_call>, <function_calls>, ...). Call the tool instead
 - Answer in the language the user is writing
 
 This space exists so the user can sort out the thought and decide the one message to hand to the main session.
@@ -374,6 +445,8 @@ interface Host {
 	sessionId: string;
 	context: Message[];
 	contextCount: number;
+	/** The only tool this space may run: `read`. Nothing here can write. */
+	tools: SideTool[];
 }
 
 class BtwComponent implements Component, Focusable {
@@ -505,14 +578,25 @@ class BtwComponent implements Component, Focusable {
 		const history: Message[] = sanitize(
 			this.turns.flatMap((turn) => (turn.answer ? [userTurn(turn.question), assistantTurn(turn.answer)] : [userTurn(turn.question)])),
 		);
-		const result = await ask(this.host, [...this.host.context, ...history, userTurn(question)], abort.signal, (delta) => {
-			this.answer += delta;
-			this.requestRender();
-		});
+		const result = await ask(
+			this.host,
+			[...this.host.context, ...history, userTurn(question)],
+			abort.signal,
+			(delta) => {
+				this.answer += delta;
+				this.status = undefined;
+				this.requestRender();
+			},
+			(label) => {
+				this.status = label;
+				this.requestRender();
+			},
+		);
 
 		this.abort = undefined;
 		this.phase = "idle";
 		this.asking = "";
+		this.status = undefined;
 		this.invalidate();
 		const text = result.status === "ok" ? stripToolCalls(result.text) : "";
 		if (result.status === "ok" && hasAnswer(text)) {
@@ -559,7 +643,7 @@ class BtwComponent implements Component, Focusable {
 		this.abort = abort;
 		const prompt = this.t.formatPrompt(transcriptOf(this.turns), instruction);
 		// 生成中は何も描かない。途中経過は読みにくいので、終わってから一度に出す。
-		const result = await ask(this.host, [userTurn(prompt)], abort.signal, () => {});
+		const result = await ask(this.host, [userTurn(prompt)], abort.signal, () => {}, () => {});
 
 		this.abort = undefined;
 		this.phase = "idle";
@@ -935,6 +1019,8 @@ async function openBtw(ctx: ExtensionContext, pi: ExtensionAPI): Promise<void> {
 				sessionId: ctx.sessionManager.getSessionId(),
 				context,
 				contextCount: context.length,
+				// Read-only tools: the side space may look, never write.
+				tools: createReadOnlyTools(ctx.cwd) as unknown as SideTool[],
 			},
 			t,
 		);

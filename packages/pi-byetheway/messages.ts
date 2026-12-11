@@ -140,6 +140,17 @@ export function stripToolCalls(text: string): string {
  * that list and writes calls btw can never run. Empty the list, keep the rest
  * (guidelines, docs paths, project context).
  */
+/**
+ * The tools a side conversation may use: reading only. The names and snippets
+ * must match `createReadOnlyTools`, which the self-check verifies.
+ */
+export const SIDE_TOOLS: Record<string, string> = {
+	read: "Read file contents",
+	grep: "Search file contents for patterns (respects .gitignore)",
+	find: "Find files by glob pattern (respects .gitignore)",
+	ls: "List directory contents",
+};
+
 /** What btw asks the model to be; the main session's prompt asks it to be a coding agent. */
 const SIDE_IDENTITY =
 	"You are the user's thinking partner inside pi. The user is working with another agent in a main session; " +
@@ -147,8 +158,8 @@ const SIDE_IDENTITY =
 
 /**
  * The main session's system prompt, rewritten for a side conversation: the agent
- * identity is replaced, the tool list is emptied (the model reads it and writes
- * calls btw can never run), and pi's own documentation pointers are dropped so
+ * identity is replaced, the tool list becomes the one tool btw actually offers
+ * (`read`; the model would otherwise write calls that can never run), and pi's own documentation pointers are dropped so
  * the answer stays about the user's work. Everything else (guidelines, project
  * context, cwd) is kept: that is what makes the side answer aware of the project.
  * Each rule is a no-op on a prompt that does not have the section.
@@ -156,7 +167,12 @@ const SIDE_IDENTITY =
 export function sideSystemPrompt(systemPrompt: string): string {
 	return systemPrompt
 		.replace(/^You are an expert coding assistant[^\n]*/m, SIDE_IDENTITY)
-		.replace(/(^Available tools:\n)[\s\S]*?(?=^Guidelines:)/m, "$1(none)\n\n")
+		.replace(
+			/(^Available tools:\n)[\s\S]*?(?=^Guidelines:)/m,
+			`$1${Object.entries(SIDE_TOOLS)
+				.map(([name, snippet]) => `- ${name}: ${snippet}`)
+				.join("\n")}\n\n`,
+		)
 		.replace(/^Pi documentation \(read only[\s\S]*?TUI API details\)\n?/m, "")
 		// Guidelines that only make sense when the tools exist would tell a tool-less
 		// side conversation to go and list files.
@@ -271,7 +287,7 @@ export function demo(): void {
 	// The tool list is what invites the call in the first place.
 	const prompt = "intro\n\nAvailable tools:\n- read: read a file\n- bash: run a command\n\nGuidelines:\n- Be concise\n";
 	const narrowed = sideSystemPrompt(prompt);
-	if (narrowed !== "intro\n\nAvailable tools:\n(none)\n\nGuidelines:\n- Be concise") {
+	if (narrowed !== `intro\n\nAvailable tools:\n${Object.entries(SIDE_TOOLS).map(([n, d]) => `- ${n}: ${d}`).join("\n")}\n\nGuidelines:\n- Be concise`) {
 		throw new Error(`the tool list survived: ${JSON.stringify(narrowed)}`);
 	}
 	// The agent identity and pi's docs pointers belong to the main session, not here.
@@ -301,6 +317,10 @@ export function demo(): void {
 		if (side.includes(gone)) throw new Error(`${gone} survived in the side prompt`);
 	}
 	if (!side.includes("thinking partner")) throw new Error("the side identity was not installed");
+	for (const name of Object.keys(SIDE_TOOLS)) {
+		if (!side.includes(`- ${name}: `)) throw new Error(`${name} was not advertised in the side prompt`);
+	}
+	if (side.includes("- bash:")) throw new Error("bash survived in the side prompt");
 	if (!side.endsWith("Current working directory: /w")) throw new Error(`unexpected tail: ${side.slice(-40)}`);
 	// A prompt without the sections (a custom system prompt) must pass through.
 	if (sideSystemPrompt("custom") !== "custom") throw new Error("sideSystemPrompt rewrote an unrelated prompt");

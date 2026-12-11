@@ -7,7 +7,8 @@ import extension, { editExternally, runtimeStream, strings } from "./index.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { demo } from "./messages.ts";
+import { demo, SIDE_TOOLS } from "./messages.ts";
+import { createReadOnlyTools } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 demo();
@@ -44,6 +45,7 @@ let panelDone: ((result: unknown) => void) | undefined;
 let tuiStops = 0;
 await handler!(undefined, {
 	mode: "tui",
+	cwd: "/tmp",
 	model: { id: "m", provider: "p", baseUrl: "https://example.invalid" },
 	getSystemPrompt: () => "system",
 	modelRegistry: {},
@@ -179,11 +181,59 @@ if ((panelDone as { action?: string; text?: string } | undefined)?.text !== "hea
 }
 rmSync(editorDirectory, { recursive: true, force: true });
 
+// The prompt's tool list and the tools actually handed over must be the same set.
+const offered = createReadOnlyTools(process.cwd()).map((tool) => tool.name);
+if (offered.join() !== Object.keys(SIDE_TOOLS).join()) {
+	throw new Error(`side tools drifted: prompt ${Object.keys(SIDE_TOOLS).join()} vs request ${offered.join()}`);
+}
+
+// The side space may read files and nothing else: one tool round, then the answer.
+const toolPanel = panel as unknown as {
+	host: { registry: unknown; tools: unknown[]; context: unknown[] };
+	run(question: string): Promise<void>;
+	turns: { question: string; answer: string }[];
+};
+const requests: { messages: { role: string; content: unknown }[] }[] = [];
+toolPanel.host.tools = [
+	{
+		name: "read",
+		description: "read a file",
+		parameters: {},
+		execute: async (_id: string, params: { path: string }) => ({ content: [{ type: "text", text: `CONTENT:${params.path}` }] }),
+	},
+];
+toolPanel.host.registry = {
+	runtime: {
+		stream(_model: unknown, context: { messages: { role: string; content: unknown }[] }) {
+			requests.push(context);
+			const round = requests.length;
+			return (async function* () {
+				if (round === 1) {
+					yield {
+						type: "done",
+						reason: "toolUse",
+						message: { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "read", arguments: { path: "a.ts" } }] },
+					};
+					return;
+				}
+				yield { type: "text_delta", delta: "答え" };
+				yield { type: "done", reason: "stop", message: { role: "assistant", content: [{ type: "text", text: "答え" }] } };
+			})();
+		},
+	},
+};
+await toolPanel.run("q");
+if (toolPanel.turns.at(-1)?.answer !== "答え") throw new Error(`the tool round did not answer: ${JSON.stringify(toolPanel.turns)}`);
+if (!JSON.stringify(requests[1]?.messages ?? []).includes("CONTENT:a.ts")) {
+	throw new Error("the read result was not sent back to the model");
+}
+
 // Handing over sends: the user decided the message in the panel, so there is no
 // second Enter in the main editor.
 const editorTexts: string[] = [];
 await handler!(undefined, {
 	mode: "tui",
+	cwd: "/tmp",
 	model: { id: "m", provider: "p", baseUrl: "https://example.invalid" },
 	getSystemPrompt: () => "system",
 	modelRegistry: {},

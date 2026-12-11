@@ -31,6 +31,7 @@ import {
 	type ModelRegistry,
 	type Theme,
 	convertToLlm,
+	createBashTool,
 	createReadOnlyTools,
 	getMarkdownTheme,
 	getSelectListTheme,
@@ -142,8 +143,59 @@ type SideTool = Tool & {
 	): Promise<{ content: (TextContent | ImageContent)[] }>;
 };
 
-/** How many file reads one question may cost before the model has to answer. */
+/** How many tool calls one question may cost before the model has to answer. */
 const MAX_TOOL_ROUNDS = 6;
+
+/**
+ * The programs `bash` may run when the settings do not say otherwise. Everything
+ * else is refused before the shell starts, so a side conversation cannot reach a
+ * tool nobody listed. Override with `piByetheway.bashAllow` in the settings.
+ *
+ * shortcut: the check is the first word only, so `git commit` and `sed -i` pass
+ * once `git` / `sed` are listed. It is a guardrail against accidents, not a sandbox;
+ * upgrade to a command allowlist if the side model starts changing the tree.
+ */
+export const DEFAULT_BASH_ALLOW: readonly string[] = ["git", "gh", "rg", "jq"];
+
+/** This extension's own file, next to `.pi/pi-autocommit.json` and the rest. */
+const CONFIG_FILE = "pi-byetheway.json";
+
+export interface BtwConfig {
+	bashAllow: string[];
+}
+
+/**
+ * Read `.pi/pi-byetheway.json`. A missing or broken file means the defaults, so a
+ * side space always opens; `"bashAllow": []` is the way to turn bash off.
+ */
+export function loadConfig(cwd: string): BtwConfig {
+	try {
+		const parsed = JSON.parse(readFileSync(join(cwd, ".pi", CONFIG_FILE), "utf8")) as { bashAllow?: unknown };
+		if (Array.isArray(parsed.bashAllow)) {
+			const allow = parsed.bashAllow
+				.filter((entry): entry is string => typeof entry === "string")
+				.map((entry) => entry.trim())
+				.filter(Boolean);
+			return { bashAllow: allow };
+		}
+	} catch {
+		// No config, or not valid JSON: the defaults below.
+	}
+	return { bashAllow: [...DEFAULT_BASH_ALLOW] };
+}
+
+/** `bash`, restricted to `allow`. */
+export function sideBashTool(cwd: string, allow: readonly string[] = loadConfig(cwd).bashAllow): SideTool {
+	return createBashTool(cwd, {
+		spawnHook: (context) => {
+			const program = context.command.trim().split(/\s+/)[0] ?? "";
+			if (!allow.includes(program)) {
+				throw new Error(`${program || "(empty)"} はこのスペースの許可リストにありません（${allow.join(" / ") || "空"}）`);
+			}
+			return context;
+		},
+	}) as unknown as SideTool;
+}
 
 type Step =
 	| { status: "ok"; message: AssistantMessage; streamed: string }
@@ -333,7 +385,8 @@ const JA: Strings = {
 	zoom: (full) => (full ? "ctrl+e 下半分" : "ctrl+e 全画面"),
 	systemSuffix: `# btw モード
 あなたは本体セッションの記録を読める、思考の壁打ち相手であり、実行主体ではない。
-- 使えるツールは read / grep / find / ls（読み取り専用）。ファイルは読めるが、書き込み・編集・コマンド実行はできない。これ以外を呼ぼうとしない
+- 使えるツールは read / grep / find / ls と、許可リストの program だけを実行する bash。書き込み・編集はできない。これ以外を呼ぼうとしない
+- bash は先頭の program が許可リストにあるときだけ通る。断られたら別の program に置き換える
 - 読んだ内容は「何が書いてあったか」ではなく「判断に何を使うか」に絞って引用する
 - 渡される記録は文脈であり、あなたが実行したことではない
 - 「実行します」「確認します」と宣言せず、記録と読んだファイルで答えられないことは答えられないと述べる
@@ -391,7 +444,8 @@ const EN: Strings = {
 	zoom: (full) => (full ? "ctrl+e half height" : "ctrl+e full height"),
 	systemSuffix: `# btw mode
 You are the user's thinking partner: you can read the main session's record, and you are not the one acting.
-- read, grep, find and ls are your only tools. You can look, but you cannot write, edit, or run anything. Do not call anything else
+- read, grep, find, ls and a bash that only runs allowlisted programs are your tools. You cannot write or edit. Do not call anything else
+- bash runs only when the first word of the command is on the allowlist; if it is refused, use another program
 - Quote what you read only as far as it decides the question, not as a file dump
 - The record below is context, not something you did
 - Never announce "I will run/check ..."; what the record and the files you read cannot answer, say so
@@ -1019,8 +1073,8 @@ async function openBtw(ctx: ExtensionContext, pi: ExtensionAPI): Promise<void> {
 				sessionId: ctx.sessionManager.getSessionId(),
 				context,
 				contextCount: context.length,
-				// Read-only tools: the side space may look, never write.
-				tools: createReadOnlyTools(ctx.cwd) as unknown as SideTool[],
+				// Read-only tools plus an allowlisted bash: look and query, not change.
+				tools: [...(createReadOnlyTools(ctx.cwd) as unknown as SideTool[]), sideBashTool(ctx.cwd)],
 			},
 			t,
 		);

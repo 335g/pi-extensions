@@ -141,14 +141,16 @@ export function stripToolCalls(text: string): string {
  * (guidelines, docs paths, project context).
  */
 /**
- * The tools a side conversation may use: reading only. The names and snippets
- * must match `createReadOnlyTools`, which the self-check verifies.
+ * The tools a side conversation may use: the read-only set, plus `bash` limited
+ * to allowlisted programs. The names and snippets must match what index.ts hands
+ * over, which the self-check verifies.
  */
 export const SIDE_TOOLS: Record<string, string> = {
 	read: "Read file contents",
 	grep: "Search file contents for patterns (respects .gitignore)",
 	find: "Find files by glob pattern (respects .gitignore)",
 	ls: "List directory contents",
+	bash: "Run a shell command whose program is on this space's allowlist",
 };
 
 /** What btw asks the model to be; the main session's prompt asks it to be a coding agent. */
@@ -320,7 +322,9 @@ export function demo(): void {
 	for (const name of Object.keys(SIDE_TOOLS)) {
 		if (!side.includes(`- ${name}: `)) throw new Error(`${name} was not advertised in the side prompt`);
 	}
-	if (side.includes("- bash:")) throw new Error("bash survived in the side prompt");
+	// The session's own bash description must be gone; the allowlisted one is what remains.
+	if (side.includes("- bash: Run a command")) throw new Error("the session's bash entry survived in the side prompt");
+	if (!side.includes("- bash: ")) throw new Error("the allowlisted bash was not advertised");
 	if (!side.endsWith("Current working directory: /w")) throw new Error(`unexpected tail: ${side.slice(-40)}`);
 	// A prompt without the sections (a custom system prompt) must pass through.
 	if (sideSystemPrompt("custom") !== "custom") throw new Error("sideSystemPrompt rewrote an unrelated prompt");

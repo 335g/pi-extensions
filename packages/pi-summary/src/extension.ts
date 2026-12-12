@@ -873,7 +873,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerCommand("tadaima", {
+	pi.registerCommand("ketchup", {
 		description: "最後のユーザー発話以降に何が変わったか、待っている判断と一緒に要約する",
 		handler: async (_args, ctx) => {
 			const turns = extractTurns(ctx.sessionManager.getBranch());
@@ -882,7 +882,7 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify("会話ラリーがありません", "warning");
 				return;
 			}
-			// /tadaima 自体はコマンドなので branch に残らない。最後の user 発話の直後が「以降」。
+			// /ketchup 自体はコマンドなので branch に残らない。最後の user 発話の直後が「以降」。
 			const since = turns.slice(index + 1);
 			const text = await runPrompt(buildKetchupPrompt(turns, since), ctx);
 			if (ctx.mode !== "tui") {
@@ -890,7 +890,7 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			// shortcut: custom message はモデル文脈にも入る。表示専用の文脈混入を避けるには registerEntryRenderer が要る。
-			void pi.sendMessage({ customType: "tadaima", content: text, display: true });
+			void pi.sendMessage({ customType: "ketchup", content: text, display: true });
 		},
 	});
 

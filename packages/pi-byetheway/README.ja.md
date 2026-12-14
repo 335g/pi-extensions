@@ -107,8 +107,8 @@ btw のリクエストは本体の system prompt を使う。プロジェクト�
 ## bash の許可リスト
 
 サイドの `bash` は、コマンドの先頭の語が許可リストにあるときだけ program を動かす。一覧はこの拡張の専用
-ファイル `.pi/pi-byetheway.json` に置く（`.pi/pi-autocommit.json` と同じ流儀）。ファイルが無ければ既定の
-`git` / `gh` / `rg` / `jq`。
+ファイル `.pi/pi-byetheway.json` に置く（`.pi/pi-autocommit.json` と同じ流儀）。ファイルが無ければ `/btw`
+の実行時に `rg` / `jq` だけを許可する初期ファイルを作る。
 
 ```json
 {

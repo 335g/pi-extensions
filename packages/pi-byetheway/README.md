@@ -113,8 +113,8 @@ carefully rather than fast.
 ## The bash allowlist
 
 `bash` in the side space runs a program only when the first word of the command is on the allowlist. The list lives in
-this extension's own file, `.pi/pi-byetheway.json` (like `.pi/pi-autocommit.json`), and defaults to `git`, `gh`, `rg`,
-`jq` when the file is missing:
+this extension's own file, `.pi/pi-byetheway.json` (like `.pi/pi-autocommit.json`), and defaults to `rg`, `jq`.
+When the file is missing, `/btw` creates it with only `rg` and `jq` allowed:
 
 ```json
 {

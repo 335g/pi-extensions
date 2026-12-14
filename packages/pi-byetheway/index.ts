@@ -8,7 +8,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -147,15 +147,15 @@ type SideTool = Tool & {
 const MAX_TOOL_ROUNDS = 6;
 
 /**
- * The programs `bash` may run when the settings do not say otherwise. Everything
+ * The programs `bash` may run when `.pi/pi-byetheway.json` does not say otherwise. Everything
  * else is refused before the shell starts, so a side conversation cannot reach a
- * tool nobody listed. Override with `piByetheway.bashAllow` in the settings.
+ * tool nobody listed. `/btw` writes these defaults as the starter file when it is missing.
  *
  * shortcut: the check is the first word only, so `git commit` and `sed -i` pass
  * once `git` / `sed` are listed. It is a guardrail against accidents, not a sandbox;
  * upgrade to a command allowlist if the side model starts changing the tree.
  */
-export const DEFAULT_BASH_ALLOW: readonly string[] = ["git", "gh", "rg", "jq"];
+export const DEFAULT_BASH_ALLOW: readonly string[] = ["rg", "jq"];
 
 /** This extension's own file, next to `.pi/pi-autocommit.json` and the rest. */
 const CONFIG_FILE = "pi-byetheway.json";
@@ -182,6 +182,18 @@ export function loadConfig(cwd: string): BtwConfig {
 		// No config, or not valid JSON: the defaults below.
 	}
 	return { bashAllow: [...DEFAULT_BASH_ALLOW] };
+}
+
+/** Write the starter config when `/btw` runs in a project that has none. */
+export function ensureConfig(cwd: string): void {
+	try {
+		const file = join(cwd, ".pi", CONFIG_FILE);
+		if (existsSync(file)) return;
+		mkdirSync(join(cwd, ".pi"), { recursive: true });
+		writeFileSync(file, `${JSON.stringify({ bashAllow: [...DEFAULT_BASH_ALLOW] }, null, 2)}\n`);
+	} catch {
+		// An unwritable cwd must not stop the space from opening; defaults still apply.
+	}
 }
 
 /** `bash`, restricted to `allow`. */
@@ -1061,6 +1073,7 @@ async function openBtw(ctx: ExtensionContext, pi: ExtensionAPI): Promise<void> {
 		ctx.ui.notify(t.noModel, "error");
 		return;
 	}
+	ensureConfig(ctx.cwd);
 
 	let component: BtwComponent;
 	if (pending) {

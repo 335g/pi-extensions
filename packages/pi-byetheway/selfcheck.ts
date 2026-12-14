@@ -4,7 +4,7 @@
  */
 
 import extension, { DEFAULT_BASH_ALLOW, editExternally, loadConfig, runtimeStream, sideBashTool, strings } from "./index.ts";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { demo, SIDE_TOOLS } from "./messages.ts";
@@ -38,6 +38,7 @@ if (events.join() !== "session_start") throw new Error(`unexpected events: ${eve
 // side borders. Renders the real component through a stubbed TUI/theme.
 const rows = 40;
 const columns = 100;
+const btwCwd = mkdtempSync(join(tmpdir(), "btw-cwd-"));
 let panel: { render(width: number): string[] } | undefined;
 // The panel renders itself and hands the message back through `done`; the TUI
 // stub records the stop/start pair an external editor needs.
@@ -45,7 +46,7 @@ let panelDone: ((result: unknown) => void) | undefined;
 let tuiStops = 0;
 await handler!(undefined, {
 	mode: "tui",
-	cwd: "/tmp",
+	cwd: btwCwd,
 	model: { id: "m", provider: "p", baseUrl: "https://example.invalid" },
 	getSystemPrompt: () => "system",
 	modelRegistry: {},
@@ -266,7 +267,7 @@ if (!JSON.stringify(requests[1]?.messages ?? []).includes("CONTENT:a.ts")) {
 const editorTexts: string[] = [];
 await handler!(undefined, {
 	mode: "tui",
-	cwd: "/tmp",
+	cwd: btwCwd,
 	model: { id: "m", provider: "p", baseUrl: "https://example.invalid" },
 	getSystemPrompt: () => "system",
 	modelRegistry: {},
@@ -295,5 +296,10 @@ for (const [key, value] of Object.entries(savedEnv)) {
 	if (value === undefined) delete process.env[key];
 	else process.env[key] = value;
 }
+
+// The first /btw in a project without a config writes the starter file.
+const starter = JSON.parse(readFileSync(join(btwCwd, ".pi", "pi-byetheway.json"), "utf8")) as { bashAllow: string[] };
+if (starter.bashAllow.join() !== "rg,jq") throw new Error(`unexpected starter config: ${JSON.stringify(starter)}`);
+rmSync(btwCwd, { recursive: true, force: true });
 
 console.log("pi-byetheway: ok");

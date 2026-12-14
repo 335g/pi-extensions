@@ -156,7 +156,8 @@ export const SIDE_TOOLS: Record<string, string> = {
 /** What btw asks the model to be; the main session's prompt asks it to be a coding agent. */
 const SIDE_IDENTITY =
 	"You are the user's thinking partner inside pi. The user is working with another agent in a main session; " +
-	"your job is to help them sort out the thought and decide what to hand to that agent. You never act yourself.";
+	"your job is to help them sort out the thought and decide what to hand to that agent. You never act yourself: " +
+	"no editing files, no starting or continuing the task.";
 
 /**
  * The main session's system prompt, rewritten for a side conversation: the agent
@@ -167,18 +168,22 @@ const SIDE_IDENTITY =
  * Each rule is a no-op on a prompt that does not have the section.
  */
 export function sideSystemPrompt(systemPrompt: string): string {
+	const toolList = Object.entries(SIDE_TOOLS)
+		.map(([name, snippet]) => `- ${name}: ${snippet}`)
+		.join("\n");
 	return systemPrompt
-		.replace(/^You are an expert coding assistant[^\n]*/m, SIDE_IDENTITY)
-		.replace(
-			/(^Available tools:\n)[\s\S]*?(?=^Guidelines:)/m,
-			`$1${Object.entries(SIDE_TOOLS)
-				.map(([name, snippet]) => `- ${name}: ${snippet}`)
-				.join("\n")}\n\n`,
-		)
+		.replace(/^You are (?:an expert|a) coding assistant[^\n]*/m, SIDE_IDENTITY)
+		// pi 1.10 renders the prompt as tagged sections; older versions use bare headings.
+		.replace(/<tools>\n[\s\S]*?\n<\/tools>/m, `<tools>\n${toolList}\n</tools>`)
+		.replace(/<docs>\n[\s\S]*?\n<\/docs>\n?/m, "")
+		.replace(/(^Available tools:\n)[\s\S]*?(?=^Guidelines:)/m, `$1${toolList}\n\n`)
 		.replace(/^Pi documentation \(read only[\s\S]*?TUI API details\)\n?/m, "")
 		// Guidelines that only make sense when the tools exist would tell a tool-less
-		// side conversation to go and list files.
-		.replace(/^- (?:Use (?:bash|PowerShell|grep|find|ls)[^\n]*|Show file paths clearly when working with files)\n/gm, "")
+		// side conversation to go and list files or start editing.
+		.replace(
+			/^- (?:Use (?:bash|PowerShell|grep|find|ls|edit|write)[^\n]*|Each edits\[\][^\n]*|Show file paths clearly when working with files)\n/gm,
+			"",
+		)
 		.replace(/\n{3,}/g, "\n\n")
 		.trim();
 }
@@ -326,6 +331,46 @@ export function demo(): void {
 	if (side.includes("- bash: Run a command")) throw new Error("the session's bash entry survived in the side prompt");
 	if (!side.includes("- bash: ")) throw new Error("the allowlisted bash was not advertised");
 	if (!side.endsWith("Current working directory: /w")) throw new Error(`unexpected tail: ${side.slice(-40)}`);
+	// pi 1.10 wraps sections in tags; the same rewrite has to reach that shape too.
+	const tagged = [
+		"You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.",
+		"",
+		"<tools>",
+		"- read: read a file",
+		"- edit: edit a file",
+		"",
+		"Additional tools may be available.",
+		"</tools>",
+		"",
+		"<rules>",
+		"- Use edit for targeted changes. Batch changes to one file in a single call.",
+		"- Show file paths clearly when working with files",
+		"- Be concise in your responses",
+		"</rules>",
+		"",
+		"<docs>",
+		"Pi documentation (read only when the user asks about the harness itself, its SDK, extensions):",
+		"- Main documentation: /readme.md",
+		"</docs>",
+		"",
+		"<cwd>",
+		"/w",
+		"</cwd>",
+	].join("\n");
+	const taggedSide = sideSystemPrompt(tagged);
+	for (const gone of [
+		"coding assistant",
+		"- edit: edit a file",
+		"Additional tools may be available",
+		"Pi documentation",
+		"Use edit",
+		"Show file paths clearly",
+	]) {
+		if (taggedSide.includes(gone)) throw new Error(`${gone} survived in the tagged side prompt`);
+	}
+	if (!taggedSide.includes(SIDE_IDENTITY)) throw new Error("the tagged prompt kept its identity");
+	if (!taggedSide.includes("- bash: ")) throw new Error("the tagged prompt lost the allowlisted bash");
+	if (!taggedSide.endsWith("<cwd>\n/w\n</cwd>")) throw new Error(`unexpected tagged tail: ${taggedSide.slice(-40)}`);
 	// A prompt without the sections (a custom system prompt) must pass through.
 	if (sideSystemPrompt("custom") !== "custom") throw new Error("sideSystemPrompt rewrote an unrelated prompt");
 }

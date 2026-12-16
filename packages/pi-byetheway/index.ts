@@ -428,7 +428,7 @@ ${transcript}
 - 出力は送信される本文だけ。前置き・見出し・コードフェンス・「以下が〜」などの導入・感想は書かない
 - 一人称で書く。読み手は「ユーザがこう判断した」として読む
 - 別のAIの提案や反論は帰属を残す（「別案として〜」「〜という指摘もあった」）
-- 「${OWN_NOTE}」と付いた行は、ユーザが自分の言葉で書いた結論。これを骨格にし、AIの回答は根拠や別案として従える。両者が食い違うときはユーザの見解を採る
+- 「${OWN_NOTE}」と付いた行は、ユーザが最後に書いた結論か、これから決めたい問い。結論を骨格にし、AIの回答は根拠や別案として従える（食い違えばユーザの見解を採る）。問いなら決定と理由を出して本文に含める
 - 結論・根拠・未解決点を短く。冗長な前置きは削る`,
 };
 
@@ -488,7 +488,7 @@ Rules:
 - Output only the message body. No preamble, heading, code fence, "here is a summary", or commentary
 - Write in the first person; the reader treats it as the user's own judgement
 - Keep attribution for the other AI's proposals and objections ("an alternative was ...", "it was pointed out that ...")
-- A line marked "${OWN_NOTE}" is the user's own conclusion in their own words: build the message on it, and let the AI's replies serve as evidence or alternatives. When they disagree, keep the user's view
+- A line marked "${OWN_NOTE}" is the conclusion the user wrote last, or a question they want decided: build the message on the conclusion and let the AI's replies serve as evidence or alternatives (when they disagree, keep the user's view); for a question, decide it and include the decision and reason in the message
 - Be short: conclusion, evidence, open questions`,
 };
 

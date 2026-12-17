@@ -180,6 +180,25 @@ if (tuiStops !== 1) throw new Error(`the preview did not suspend the TUI once: $
 if ((panelDone as { action?: string; text?: string } | undefined)?.text !== "headtail") {
 	throw new Error(`the preview did not hand over the edited text: ${JSON.stringify(panelDone)}`);
 }
+// Cancelling after the message was generated: Esc drops it and stays in the chat.
+panelDone = undefined;
+handoff.mode = "preview";
+handoff.previewEditor.setText("generated");
+handoff.handleInput("\x1b");
+if (handoff.mode !== "chat") throw new Error(`Esc in the preview did not return to chat: ${handoff.mode}`);
+if (handoff.previewEditor.getText() !== "") throw new Error("Esc in the preview kept the generated text");
+if (panelDone !== undefined) throw new Error(`Esc in the preview exited the space: ${JSON.stringify(panelDone)}`);
+
+// The editor cancels on a no-change exit: keep the preview, send nothing.
+writeFileSync(editor, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+handoff.mode = "preview";
+handoff.previewEditor.setText("kept");
+handoff.handleInput(ctrlG);
+await new Promise((resolve) => setTimeout(resolve, 600));
+if (panelDone !== undefined) throw new Error(`an unchanged editor sent the message: ${JSON.stringify(panelDone)}`);
+if (handoff.mode !== "preview" || handoff.previewEditor.getText() !== "kept") {
+	throw new Error("an unchanged editor must keep the preview");
+}
 rmSync(editorDirectory, { recursive: true, force: true });
 
 // The allowlist lives in the extension's own file: `.pi/pi-byetheway.json`.

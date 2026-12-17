@@ -31,7 +31,7 @@ Keys:
 | `ctrl+d` | close and discard (asks first when there is anything to lose) |
 | `ctrl+n` | hand the exchange to the main session (see below); text in the input becomes your own view |
 | `ctrl+e` | toggle between full screen and the bottom half |
-| `ctrl+g` | in the preview with text: write the message in `$VISUAL`/`$EDITOR` and send it when you save and quit (nowhere else) |
+| `ctrl+g` | in the preview with text: write the message in `$VISUAL`/`$EDITOR` and send it when you save and quit (quitting without changes cancels; nowhere else) |
 | `PageUp`, `PageDown`, `ctrl+f`, `ctrl+b` | scroll the history by one page |
 | `Up` / `Down` | scroll the history by one line (cursor movement while the input is multi-line) |
 | `ctrl+u` | scroll the history by five lines |
@@ -65,7 +65,8 @@ The point of the space is that nothing leaks into the main session by accident, 
    You can edit the text or type any other focus instead. Empty means the default focus.
 3. `Enter` rewrites the whole exchange into one message and shows it.
 4. The preview is editable. `Enter` sends it to the session and the agent starts answering; `ctrl+g` writes it in
-   `$VISUAL`/`$EDITOR` and sends what you saved on quit; `Esc` goes back; `ctrl+r` reformats. Deciding the message is
+   `$VISUAL`/`$EDITOR` and sends what you saved on quit (quitting without changes returns to the preview without
+   sending); `Esc` cancels and drops the generated message, back to the chat; `ctrl+r` reformats. Deciding the message is
    the work, so there is no second Enter in the main editor. While the session is streaming the message is queued
    (`followUp`) instead of interrupting.
 

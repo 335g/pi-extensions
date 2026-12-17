@@ -378,7 +378,7 @@ const JA: Strings = {
 	above: (lines) => `↑ ${lines} 行`,
 	chatKeys: "Enter 送信 · Shift+Enter 改行 · PgUp/PgDn・↑↓ スクロール · Esc 退避 · ctrl+n 本体へ送る · ctrl+d 終了",
 	promoteKeys: "Enter 整形 · Esc 戻る",
-	previewKeys: "Enter 本体へ送信 · ctrl+g $EDITOR で書いて送信 · Esc 戻る · ctrl+r 整形し直す",
+	previewKeys: "Enter 本体へ送信 · ctrl+g $EDITOR で書いて送信 · Esc キャンセル · ctrl+r 整形し直す",
 	closeConfirm: "この検討を破棄して閉じますか？",
 	closeKeys: "Enter/y 破棄 · Esc/n 続ける",
 	thinking: "考えています…",
@@ -438,7 +438,7 @@ const EN: Strings = {
 	above: (lines) => `↑ ${lines} lines`,
 	chatKeys: "Enter send · Shift+Enter newline · PgUp/PgDn・↑↓ scroll · Esc stash · ctrl+n send to session · ctrl+d close",
 	promoteKeys: "Enter format · Esc back",
-	previewKeys: "Enter send to the session · ctrl+g send what you wrote in $EDITOR · Esc back · ctrl+r reformat",
+	previewKeys: "Enter send to the session · ctrl+g send what you wrote in $EDITOR (quit without changes to cancel) · Esc cancel · ctrl+r reformat",
 	closeConfirm: "Discard this side conversation?",
 	closeKeys: "Enter/y discard · Esc/n keep",
 	thinking: "Thinking...",
@@ -733,7 +733,8 @@ class BtwComponent implements Component, Focusable {
 	 */
 	private async openInEditor(): Promise<void> {
 		// Nothing to write is nothing to open: an empty buffer in $EDITOR is a dead end.
-		if (!this.previewEditor!.getText().trim()) return;
+		const before = this.previewEditor!.getText().trim();
+		if (!before) return;
 		this.tui.stop();
 		let edited: string | undefined;
 		try {
@@ -742,8 +743,11 @@ class BtwComponent implements Component, Focusable {
 			this.tui.start();
 			this.tui.requestRender(true);
 		}
-		if (!edited?.trim()) return;
-		this.done({ action: "send", text: edited.trim() });
+		// Leaving the editor without a change (or aborting it) cancels the send and
+		// keeps the preview, the way quitting a commit message aborts the commit.
+		const after = edited?.trim();
+		if (!after || after === before) return;
+		this.done({ action: "send", text: after });
 	}
 
 	private close(): void {
@@ -770,6 +774,11 @@ class BtwComponent implements Component, Focusable {
 		if (matchesKey(data, Key.escape) || matchesKey(data, Key.ctrl("c"))) {
 			// Esc leaves the promote flow; in the chat it only stashes the space.
 			if (this.mode !== "chat") {
+				// Cancel from the preview drops the generated message; the chat stays.
+				if (this.mode === "preview") {
+					this.promoted = "";
+					this.previewEditor?.setText("");
+				}
 				this.mode = "chat";
 				this.phase = "idle";
 				this.abort?.abort();

@@ -31,6 +31,7 @@ Keys:
 | `ctrl+d` | close and discard (asks first when there is anything to lose) |
 | `ctrl+n` | hand the exchange to the main session (see below); text in the input becomes your own view |
 | `ctrl+e` | toggle between full screen and the bottom half |
+| `ctrl+t` | rewind: pick an earlier turn and go back to before it (see below) |
 | `ctrl+g` | in the preview with text: write the message in `$VISUAL`/`$EDITOR` and send it when you save and quit (quitting without changes cancels; nowhere else) |
 | `PageUp`, `PageDown`, `ctrl+f`, `ctrl+b` | scroll the history by one page |
 | `Up` / `Down` | scroll the history by one line (cursor movement while the input is multi-line) |
@@ -52,6 +53,17 @@ A failed question is put back into the input so you do not retype it, and the re
 While the newest line is in view, the panel follows the end as tokens arrive. Once you scroll back, the top line
 stays put and the new lines grow below it, so reading back is not interrupted; scrolling down to the end resumes
 the follow.
+
+## Going back (`ctrl+t`)
+
+`ctrl+t` lists the turns of the side conversation, opening on the newest one. `Up`/`Down` (or `k`/`j`) pick an
+earlier turn, `Enter` drops that turn and everything after it, and puts its question back in the input so you can
+edit it and ask again. `Esc` cancels and keeps the history. Like `/tree` in the main session, a question goes back
+to the editor rather than being re-sent on its own; unlike `/tree`, the dropped turns are not kept as a branch to
+return to.
+
+`ctrl+t` only works in the chat, not while an answer or the rewrite is running, and it is btw's own binding: in the
+main editor `ctrl+t` still collapses or expands thinking blocks.
 
 ## Handing the exchange to the session (`ctrl+n`)
 

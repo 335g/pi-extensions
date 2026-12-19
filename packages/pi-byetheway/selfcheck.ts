@@ -201,6 +201,52 @@ if (handoff.mode !== "preview" || handoff.previewEditor.getText() !== "kept") {
 }
 rmSync(editorDirectory, { recursive: true, force: true });
 
+// Rewind: ctrl+t lists the turns, Up/Down picks, Enter drops the chosen turn and
+// everything after it, and puts its question back in the input.
+const rewind = panel as unknown as {
+	mode: string;
+	turns: { question: string; answer: string }[];
+	chatEditor: { setText(text: string): void; getText(): string };
+	rewindIndex: number;
+	handleInput(data: string): void;
+};
+handoff.mode = "chat";
+rewind.turns = [
+	{ question: "first question", answer: "first answer" },
+	{ question: "second question\nwith a second line", answer: "second answer" },
+	{ question: "third question", answer: "third answer" },
+];
+handoff.handleInput("\x14"); // ctrl+t
+if (rewind.mode !== "rewind") throw new Error(`ctrl+t did not open the rewind picker: ${rewind.mode}`);
+if (rewind.rewindIndex !== 2) throw new Error(`the picker must start at the newest turn: ${rewind.rewindIndex}`);
+const rewindLines = panel!.render(columns);
+if (new Set(rewindLines.map((line) => visibleWidth(line))).size !== 1) throw new Error("rewind rows broke the panel width");
+if (!rewindLines.join("\n").includes("third question")) throw new Error("the rewind picker did not list the turns");
+handoff.handleInput("\x1b[A"); // up
+if (rewind.rewindIndex !== 1) throw new Error(`up did not move the rewind picker: ${rewind.rewindIndex}`);
+handoff.handleInput("\r");
+if (rewind.mode !== "chat") throw new Error(`Enter did not leave the rewind picker: ${rewind.mode}`);
+if (rewind.turns.length !== 1 || rewind.turns[0]!.question !== "first question") {
+	throw new Error(`rewinding kept the wrong turns: ${JSON.stringify(rewind.turns)}`);
+}
+if (!rewind.chatEditor.getText().startsWith("second question")) {
+	throw new Error(`rewinding did not restore the question: ${JSON.stringify(rewind.chatEditor.getText())}`);
+}
+// Esc leaves the history alone; an empty history never opens the picker.
+rewind.turns = [
+	{ question: "q1", answer: "a1" },
+	{ question: "q2", answer: "a2" },
+];
+handoff.handleInput("\x14");
+if (rewind.mode !== "rewind") throw new Error("the picker did not reopen");
+handoff.handleInput("\x1b");
+if (rewind.mode !== "chat") throw new Error(`Esc did not cancel the rewind picker: ${rewind.mode}`);
+if (rewind.turns.length !== 2) throw new Error("Esc dropped turns");
+rewind.turns = [];
+handoff.handleInput("\x14");
+if (rewind.mode !== "chat") throw new Error(`ctrl+t entered the picker with nothing to rewind: ${rewind.mode}`);
+rewind.turns = [{ question: "kept", answer: "kept" }];
+
 // The allowlist lives in the extension's own file: `.pi/pi-byetheway.json`.
 const allowProbe = mkdtempSync(join(tmpdir(), "btw-allow-"));
 const writeConfig = (root: string, config: unknown) => {

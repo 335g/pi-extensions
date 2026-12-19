@@ -73,6 +73,9 @@ import {
  */
 const PANEL_HEIGHT_RATIO = 0.5;
 
+/** Rows the rewind picker shows at once around the selection. */
+const REWIND_ROWS = 5;
+
 // ---------------------------------------------------------------- session context
 
 /**
@@ -352,6 +355,7 @@ interface Strings {
 	chatKeys: string;
 	promoteKeys: string;
 	previewKeys: string;
+	rewindKeys: string;
 	closeConfirm: string;
 	closeKeys: string;
 	thinking: string;
@@ -376,9 +380,10 @@ const JA: Strings = {
 	title: "btw",
 	context: (count, model) => `文脈 ${count} 件 · ${model}`,
 	above: (lines) => `↑ ${lines} 行`,
-	chatKeys: "Enter 送信 · Shift+Enter 改行 · PgUp/PgDn・↑↓ スクロール · Esc 退避 · ctrl+n 本体へ送る · ctrl+d 終了",
+	chatKeys: "Enter 送信 · Shift+Enter 改行 · PgUp/PgDn・↑↓ スクロール · Esc 退避 · ctrl+n 本体へ送る · ctrl+t 戻る · ctrl+d 終了",
 	promoteKeys: "Enter 整形 · Esc 戻る",
 	previewKeys: "Enter 本体へ送信 · ctrl+g $EDITOR で書いて送信 · Esc キャンセル · ctrl+r 整形し直す",
+	rewindKeys: "↑↓ 選ぶ · Enter この質問の前まで戻る · Esc やめる",
 	closeConfirm: "この検討を破棄して閉じますか？",
 	closeKeys: "Enter/y 破棄 · Esc/n 続ける",
 	thinking: "考えています…",
@@ -436,9 +441,10 @@ const EN: Strings = {
 	title: "btw",
 	context: (count, model) => `${count} context messages · ${model}`,
 	above: (lines) => `↑ ${lines} lines`,
-	chatKeys: "Enter send · Shift+Enter newline · PgUp/PgDn・↑↓ scroll · Esc stash · ctrl+n send to session · ctrl+d close",
+	chatKeys: "Enter send · Shift+Enter newline · PgUp/PgDn・↑↓ scroll · Esc stash · ctrl+n send to session · ctrl+t rewind · ctrl+d close",
 	promoteKeys: "Enter format · Esc back",
 	previewKeys: "Enter send to the session · ctrl+g send what you wrote in $EDITOR (quit without changes to cancel) · Esc cancel · ctrl+r reformat",
+	rewindKeys: "↑↓ pick · Enter back to before this question · Esc cancel",
 	closeConfirm: "Discard this side conversation?",
 	closeKeys: "Enter/y discard · Esc/n keep",
 	thinking: "Thinking...",
@@ -501,7 +507,7 @@ export function strings(): Strings {
 
 // ---------------------------------------------------------------- component
 
-type Mode = "chat" | "promote" | "preview";
+type Mode = "chat" | "promote" | "preview" | "rewind";
 type Phase = "idle" | "asking" | "formatting";
 
 type Exit = { action: "peek" } | { action: "close" } | { action: "send"; text: string };
@@ -535,6 +541,8 @@ class BtwComponent implements Component, Focusable {
 	private instruction = "";
 	private lastInstruction = "";
 	private mode: Mode = "chat";
+	/** Which turn the rewind picker in `rewind` mode points at. */
+	private rewindIndex = 0;
 	private phase: Phase = "idle";
 	private error?: string;
 	private status?: string;
@@ -802,6 +810,11 @@ class BtwComponent implements Component, Focusable {
 			return;
 		}
 
+		if (this.mode === "rewind") {
+			this.handleRewindInput(data);
+			return;
+		}
+
 		// ctrl+p would collide with pi's model cycling in the main editor; ctrl+n is
 		// unbound there, so a stray press has no effect.
 		if (matchesKey(data, Key.ctrl("n"))) {
@@ -817,6 +830,11 @@ class BtwComponent implements Component, Focusable {
 				}
 				this.startPromote();
 			}
+			return;
+		}
+
+		if (matchesKey(data, Key.ctrl("t"))) {
+			if (this.mode === "chat" && !this.isBusy()) this.startRewind();
 			return;
 		}
 
@@ -855,6 +873,71 @@ class BtwComponent implements Component, Focusable {
 
 		this.activeEditor().handleInput(data);
 		this.requestRender();
+	}
+
+	/** Open the picker at the newest turn, the one most likely to be the mistake. */
+	private startRewind(): void {
+		if (this.turns.length === 0) {
+			this.status = this.t.noTurns;
+			this.requestRender();
+			return;
+		}
+		this.mode = "rewind";
+		this.rewindIndex = this.turns.length - 1;
+		this.error = undefined;
+		this.status = undefined;
+		this.applyFocus();
+		this.requestRender();
+	}
+
+	private handleRewindInput(data: string): void {
+		const last = this.turns.length - 1;
+		if (matchesKey(data, Key.up) || data === "k" || matchesKey(data, Key.pageUp)) {
+			this.rewindIndex = Math.max(0, this.rewindIndex - 1);
+			this.requestRender();
+			return;
+		}
+		if (matchesKey(data, Key.down) || data === "j" || matchesKey(data, Key.pageDown)) {
+			this.rewindIndex = Math.min(last, this.rewindIndex + 1);
+			this.requestRender();
+			return;
+		}
+		if (matchesKey(data, Key.enter) && !matchesKey(data, Key.shift("enter"))) this.rewindTo(this.rewindIndex);
+	}
+
+	/**
+	 * Same move as pi's `/tree` on a user message: the chosen turn and everything
+	 * after it leave the history, and its question returns to the input so it can
+	 * be edited and asked again. The abandoned turns are dropped, not branched.
+	 */
+	private rewindTo(index: number): void {
+		const turn = this.turns[index];
+		if (!turn) return;
+		this.turns = this.turns.slice(0, index);
+		this.draft = turn.question;
+		this.chatEditor!.setText(turn.question);
+		this.answer = "";
+		this.asking = "";
+		this.promoted = "";
+		this.instruction = "";
+		this.error = undefined;
+		this.status = undefined;
+		this.mode = "chat";
+		this.scroll = 0;
+		this.anchor = undefined;
+		this.invalidate();
+		this.applyFocus();
+		this.requestRender();
+	}
+
+	/** The turns around the selection that fit in the picker. */
+	private rewindWindow(): number[] {
+		const total = this.turns.length;
+		const start = Math.max(0, Math.min(this.rewindIndex - 2, total - REWIND_ROWS));
+		const end = Math.min(total, start + REWIND_ROWS);
+		const indices: number[] = [];
+		for (let i = start; i < end; i++) indices.push(i);
+		return indices;
 	}
 
 	/** Page keys always scroll the history; arrows do too while the draft fits on one line. */
@@ -916,7 +999,12 @@ class BtwComponent implements Component, Focusable {
 	}
 
 	private bodyHeight(): number {
-		const hints = this.mode === "promote" && this.phase !== "formatting" ? this.t.presets.length + 1 : 0;
+		const hints =
+			this.mode === "promote" && this.phase !== "formatting"
+				? this.t.presets.length + 1
+				: this.mode === "rewind"
+					? this.rewindWindow().length
+					: 0;
 		// Chrome around the body: two rules, the header, the footer, and the bottom edge.
 		return Math.max(3, this.height() - this.lastEditorHeight - hints - 5);
 	}
@@ -1026,6 +1114,18 @@ class BtwComponent implements Component, Focusable {
 			);
 		}
 
+		if (this.mode === "rewind") {
+			const maxWidth = inner - 4;
+			for (const index of this.rewindWindow()) {
+				const turn = this.turns[index]!;
+				const first = turn.question.split("\n")[0]!.trim();
+				const selected = index === this.rewindIndex;
+				const label = `${selected ? "❯ " : "  "}${index + 1}. ${first}`;
+				const colored = selected ? this.theme.fg("accent", label) : this.theme.fg("dim", label);
+				lines.push(this.frame(`  ${truncateToWidth(colored, maxWidth)}`, inner));
+			}
+		}
+
 		for (const line of editorLines) lines.push(this.frame(line, inner));
 		lines.push(this.frame(`  ${this.footerLine(inner - 2)}`, inner));
 		lines.push(this.rule(inner, "╰", "╯"));
@@ -1053,7 +1153,14 @@ class BtwComponent implements Component, Focusable {
 		if (this.confirmingClose) {
 			return truncateToWidth(`${this.theme.fg("error", this.t.closeConfirm)}  ${this.theme.fg("dim", this.t.closeKeys)}`, width);
 		}
-		const keys = this.mode === "chat" ? this.t.chatKeys : this.mode === "promote" ? this.t.promoteKeys : this.t.previewKeys;
+		const keys =
+			this.mode === "chat"
+				? this.t.chatKeys
+				: this.mode === "promote"
+					? this.t.promoteKeys
+					: this.mode === "rewind"
+						? this.t.rewindKeys
+						: this.t.previewKeys;
 		return truncateToWidth(this.theme.fg("dim", `${keys} · ${this.t.zoom(this.full)}`), width);
 	}
 
